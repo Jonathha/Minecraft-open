@@ -33,20 +33,27 @@ export class ChunkDeltaStore {
     this.deltas.clear();
     this.byChunk.clear();
     for (const [k, v] of entries) {
-      this.deltas.set(k, v);
+      // Existing saves contain a plain block ID; newer saves preserve the
+      // water level in the high byte, using the existing numeric format.
+      this.deltas.set(k, v & 0xff);
       const parts = k.split(',');
       if (parts.length !== 3) continue;
       const x = Number(parts[0]);
       const y = Number(parts[1]);
       const z = Number(parts[2]);
       if (Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z) && y >= 0 && y < CHUNK_HEIGHT) {
-        this.index(x, y, z, v, 0);
+        this.index(x, y, z, v & 0xff, (v >> 8) & 0xff);
       }
     }
   }
 
   public export(): Array<[string, number]> {
-    return Array.from(this.deltas.entries());
+    return Array.from(this.deltas, ([k, block]) => {
+      const [x, y, z] = k.split(',').map(Number);
+      const cx = Math.floor(x / CHUNK_SIZE), cz = Math.floor(z / CHUNK_SIZE);
+      const packed = this.byChunk.get(chunkKey(cx, cz))?.get(localIdx(x - cx * CHUNK_SIZE, y, z - cz * CHUNK_SIZE));
+      return [k, packed ?? block];
+    });
   }
 
   public getForChunk(cx: number, cz: number): Array<[number, number]> | undefined {

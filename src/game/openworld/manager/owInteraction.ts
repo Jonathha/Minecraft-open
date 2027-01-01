@@ -59,39 +59,49 @@ export function stepInteraction(st: InteractionState, deps: InteractionDeps, dt:
     st.targetBlockName = '';
   }
 
-  if (st.miningHeld) {
-    if (deps.mode === 'creative') {
-      if ((st.breakCooldown -= dt) <= 0 && hit) tryStartBreak(st, deps);
-    } else if (hit) {
-      const meta = OW_BLOCK_META[hit.type];
-      if (!meta?.unbreakable) {
-        if (!st.miningTarget || hit.bx !== st.miningTarget.bx || hit.by !== st.miningTarget.by || hit.bz !== st.miningTarget.bz) {
-          st.miningTarget = { bx: hit.bx, by: hit.by, bz: hit.bz, type: hit.type };
-          st.miningProgress = 0;
-        }
-        const held = deps.hotbar[deps.selectedSlot];
-        st.miningProgress += dt * 20 * computeMiningDamagePerTick(hit.type, held, deps.underwater, deps.onGroundOrFlying);
-        if ((st.hitSoundCooldown -= dt) <= 0) {
-          st.hitSoundCooldown = 0.2;
-          openWorldAudio.playHit(meta.sound);
-          deps.onHandSwing?.();
-          particles.spawn(hit.bx, hit.by, hit.bz, hit.type, 3);
-        }
-        overlays.showCrack(hit.bx, hit.by, hit.bz, st.miningProgress);
-        if (st.miningProgress >= 1) {
-          const ok = canHarvestOWBlock(hit.type, held);
-          chunks.setBlock(hit.bx, hit.by, hit.bz, OWBlock.AIR, true);
-          physics.notifyBlockChanged(chunks, hit.bx, hit.by, hit.bz, false);
-          openWorldAudio.playBreak(meta.sound);
-          particles.spawn(hit.bx, hit.by, hit.bz, hit.type, 14);
-          if (ok) physics.spawnDrop(chunks, meta.drops ?? hit.type, hit.bx, hit.by, hit.bz, 1);
-          st.miningTarget = null;
-          st.miningProgress = 0;
-          overlays.hideCrack();
-          deps.onSyncUI?.();
-        }
+  if (deps.mode === 'creative') st.breakCooldown = Math.max(0, st.breakCooldown - dt);
+  const meta = hit ? OW_BLOCK_META[hit.type] : undefined;
+  const resetMining = () => {
+    st.miningTarget = null;
+    st.miningProgress = 0;
+    st.hitSoundCooldown = 0;
+    overlays.hideCrack();
+  };
+  if (!st.miningHeld || !hit || !meta || meta.unbreakable) {
+    resetMining();
+  } else if (deps.mode === 'creative') {
+    resetMining();
+    if (st.breakCooldown <= 0) tryStartBreak(st, deps);
+  } else {
+    const source = { x: hit.bx, y: hit.by, z: hit.bz };
+    if (!st.miningTarget || hit.bx !== st.miningTarget.bx || hit.by !== st.miningTarget.by ||
+        hit.bz !== st.miningTarget.bz || hit.type !== st.miningTarget.type) {
+      resetMining();
+      st.miningTarget = { bx: hit.bx, by: hit.by, bz: hit.bz, type: hit.type };
+    }
+    const held = deps.hotbar[deps.selectedSlot];
+    st.miningProgress += dt * 20 * computeMiningDamagePerTick(hit.type, held, deps.underwater, deps.onGroundOrFlying);
+    if (st.miningProgress >= 1) {
+      // The target may have disappeared (falling block, fluid, unload). Only
+      // a successful voxel mutation can produce a break event or item drop.
+      if (chunks.setBlock(hit.bx, hit.by, hit.bz, OWBlock.AIR, true)) {
+        physics.notifyBlockChanged(chunks, hit.bx, hit.by, hit.bz, false);
+        openWorldAudio.playBreak(meta.sound, source);
+        deps.onHandSwing?.();
+        particles.spawn(hit.bx, hit.by, hit.bz, hit.type, 14, chunks.atlas);
+        if (canHarvestOWBlock(hit.type, held)) physics.spawnDrop(chunks, meta.drops ?? hit.type, hit.bx, hit.by, hit.bz, 1);
+        deps.onSyncUI?.();
       }
-    } else overlays.hideCrack();
+      resetMining();
+    } else {
+      if ((st.hitSoundCooldown -= dt) <= 0) {
+        st.hitSoundCooldown = 0.2;
+        openWorldAudio.playHit(meta.sound, source);
+        deps.onHandSwing?.();
+        particles.spawn(hit.bx, hit.by, hit.bz, hit.type, 3, chunks.atlas);
+      }
+      overlays.showCrack(hit.bx, hit.by, hit.bz, st.miningProgress);
+    }
   }
   if (st.placeHeld && (st.placeCooldown -= dt) <= 0) {
     executePlaceOrUse(deps);

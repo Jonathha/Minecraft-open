@@ -60,8 +60,12 @@ export function writeBlock(
     if (!nb) return;
     if (immediateMesh) rebuildMesh(nb); else { nb.dirty = true; dirtyQueue.add(nk); }
   };
-  if (lx === 0) markNb(cx - 1, cz); if (lx === CHUNK_SIZE - 1) markNb(cx + 1, cz);
-  if (lz === 0) markNb(cx, cz - 1); if (lz === CHUNK_SIZE - 1) markNb(cx, cz + 1);
+  const dx = lx === 0 ? -1 : lx === CHUNK_SIZE - 1 ? 1 : 0;
+  const dz = lz === 0 ? -1 : lz === CHUNK_SIZE - 1 ? 1 : 0;
+  if (dx) markNb(cx + dx, cz);
+  if (dz) markNb(cx, cz + dz);
+  // Corner AO and sloped water sample diagonally adjacent voxels too.
+  if (dx && dz) markNb(cx + dx, cz + dz);
   return true;
 }
 

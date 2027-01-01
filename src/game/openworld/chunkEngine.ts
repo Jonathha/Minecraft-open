@@ -107,7 +107,8 @@ export class OpenWorldChunks {
   }
 
   public raycast(origin: THREE.Vector3, dir: THREE.Vector3, maxDistance = 6): OWBlockHit | null {
-    return raycastVoxels(origin, dir, maxDistance, (x, y, z) => this.getBlock(x, y, z));
+    return raycastVoxels(origin, dir, maxDistance, (x, y, z) =>
+      this.isChunkLoadedAtWorld(x, z) ? this.getBlock(x, y, z) : OWBlock.AIR);
   }
 
   public disposeAll() {

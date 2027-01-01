@@ -40,7 +40,11 @@ export function useGameInput({
         return;
       }
       if (engine.state === 'openworld') {
-        if (!modalOpen) engine.openWorld.handleKeyDown(e);
+        if (!modalOpen) {
+          // A gameplay jump must not activate a previously focused HUD button.
+          if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
+          engine.openWorld.handleKeyDown(e);
+        }
         return;
       }
       const { code, key } = e;
@@ -133,13 +137,13 @@ export function useGameInput({
     const handleWinMouseDown = (e: MouseEvent) => {
       if (engine.state === 'ended' || engine.state === 'menu' || engine.state === 'replay' || engine.match.isRespawning || modalOpen) return;
       if (engine.state === 'openworld') {
-        isMouseDown = true;
         const isTargetCanvas = e.target === canvasRef.current || document.pointerLockElement === canvasRef.current;
         if (isTargetCanvas) {
           if (skipCanvasActionRef?.current) {
             skipCanvasActionRef.current = false;
             return;
           }
+          isMouseDown = true;
           if (e.button === 0) engine.openWorld.startBreak();
           if (e.button === 2) engine.openWorld.startPlace();
         }

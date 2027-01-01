@@ -8,6 +8,7 @@ import { WorkerChunkReady, chunkKey } from './chunkTypes';
 export class ChunkWorkerBridge {
   private worker: Worker | null = null;
   public ready = false;
+  public editRevision = 0;
   public readonly inFlight = new Set<string>();
   public readonly completedQueue: WorkerChunkReady[] = [];
 
@@ -39,7 +40,7 @@ export class ChunkWorkerBridge {
   public postGenerate(cx: number, cz: number, deltas?: Array<[number, number]>) {
     if (!this.worker || !this.ready) return;
     this.inFlight.add(chunkKey(cx, cz));
-    this.worker.postMessage({ type: 'generate', cx, cz, deltas });
+    this.worker.postMessage({ type: 'generate', cx, cz, deltas, editRevision: this.editRevision });
   }
 
   public postSetBlock(
@@ -52,6 +53,7 @@ export class ChunkWorkerBridge {
     waterLevel: number
   ) {
     if (!this.worker || !this.ready) return;
+    this.editRevision++;
     this.worker.postMessage({ type: 'setBlock', cx, cz, lx, y, lz, block, waterLevel });
   }
 

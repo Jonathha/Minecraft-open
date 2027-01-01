@@ -4,6 +4,9 @@
 
 import * as THREE from 'three';
 import { AtmosphereParts, buildAtmosphereParts } from './owAtmosphereBuilders';
+import { OW_CLOUD_HEIGHT, OW_CLOUD_SPAN } from './owCloudMesh';
+
+export type CloudMode = 'off' | 'fast' | 'fancy';
 
 const _skyDayZenith = new THREE.Color(0x3a7be8);
 const _skyDayHorizon = new THREE.Color(0xa6d2f8);
@@ -13,14 +16,41 @@ const _skyNightZenith = new THREE.Color(0x060b1c);
 const _skyNightHorizon = new THREE.Color(0x13203d);
 const _tmpColorA = new THREE.Color();
 const _tmpColorB = new THREE.Color();
+const _cloudDay = new THREE.Color(0xffffff);
+const _cloudNight = new THREE.Color(0x415275);
+const _cloudSunset = new THREE.Color(0xffc8a5);
 
 export class AtmosphereRig {
   private parts: AtmosphereParts;
+  private cloudMode: CloudMode = 'fancy';
+  private startedAt = performance.now();
 
   constructor(worldGroup: THREE.Group, scene: THREE.Scene) {
     this.parts = buildAtmosphereParts(worldGroup, _skyDayZenith, _skyDayHorizon);
     scene.fog = new THREE.FogExp2(0xa6d2f8, 0.0115);
     scene.background = new THREE.Color(0xa6d2f8);
+  }
+
+  public setCloudMode(mode: CloudMode) {
+    if (mode === this.cloudMode) return;
+    this.cloudMode = mode;
+    const c = this.parts.clouds;
+    if (mode !== 'off') {
+      const geo = mode === 'fast' ? c.flatGeometry : c.fancyGeometry;
+      for (const tile of c.group.children) (tile as THREE.Mesh).geometry = geo;
+    }
+    c.group.visible = mode !== 'off';
+  }
+
+  public dispose() {
+    const p = this.parts;
+    for (const object of [p.skyDome, p.sunMesh, p.moonMesh, p.starPoints]) {
+      object.geometry.dispose();
+      (object.material as THREE.Material).dispose();
+    }
+    p.clouds.fancyGeometry.dispose();
+    p.clouds.flatGeometry.dispose();
+    p.clouds.material.dispose();
   }
 
   public update(scene: THREE.Scene, pos: THREE.Vector3, timeOfDay: number, underwater: boolean, renderDistance: number) {
@@ -49,16 +79,22 @@ export class AtmosphereRig {
     p.starPoints.position.copy(pos);
     p.starMat.opacity = underwater ? 0 : Math.max(0, (1 - dayFactor * 1.45) * 0.85);
 
-    const drift = performance.now() * 0.0018, span = 240, half = 120;
-    const kids = p.cloudGroup.children;
-    for (let i = 0; i < kids.length && i < p.cloudOffsets.length; i++) {
-      const off = p.cloudOffsets[i];
-      const dx = ((((off.x + drift - pos.x + half) % span) + span) % span) - half;
-      const dz = ((((off.z - pos.z + half) % span) + span) % span) - half;
-      kids[i].position.set(pos.x + dx, off.y, pos.z + dz);
-    }
+    const drift = (performance.now() - this.startedAt) * 0.0011;
+    p.clouds.group.visible = !underwater && this.cloudMode !== 'off';
+    // Wrap only the tile origin, not individual clouds. Periodic geometry
+    // retains the exact pattern while the player walks or teleports.
+    p.clouds.group.position.set(
+      Math.floor((pos.x - drift) / OW_CLOUD_SPAN) * OW_CLOUD_SPAN + drift,
+      OW_CLOUD_HEIGHT,
+      Math.floor(pos.z / OW_CLOUD_SPAN) * OW_CLOUD_SPAN
+    );
+    p.clouds.material.color.copy(_cloudNight).lerp(_cloudDay, dayFactor).lerp(_cloudSunset, sunsetFactor * 0.45);
     p.dirLight.position.set(pos.x + sunX * 60, pos.y + Math.max(18, Math.abs(sunY) * 80), pos.z - 22);
-    p.dirLight.intensity = 0.14 + dayFactor * 0.52;
-    p.hemiLight.intensity = 0.22 + dayFactor * 0.36;
+    // Keep the solar direction relative to the player even far from spawn.
+    p.dirLight.target.position.copy(pos);
+    // Terrain already stores face shade and AO in vertex colors. Give the
+    // Lambert surfaces daylight headroom without flattening their contrast.
+    p.dirLight.intensity = 0.14 + dayFactor * 1.15;
+    p.hemiLight.intensity = 0.22 + dayFactor * 0.85;
   }
 }

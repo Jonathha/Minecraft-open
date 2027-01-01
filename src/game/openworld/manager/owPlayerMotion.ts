@@ -52,7 +52,9 @@ export function stepPlayerPhysics(
   _forward.set(-Math.sin(state.yaw), 0, -Math.cos(state.yaw));
   _right.set(Math.cos(state.yaw), 0, -Math.sin(state.yaw));
   _wish.set(0, 0, 0).addScaledVector(_forward, moveZ).addScaledVector(_right, moveX);
-  if (_wish.lengthSq() > 0.001) _wish.normalize();
+  // Keep proportional joystick deflection; only clamp diagonal/full input.
+  if (_wish.lengthSq() > 1) _wish.normalize();
+  else if (!moving) _wish.set(0, 0, 0);
 
   const sprinting = state.isSprinting && !state.isSneaking && !state.inWater && moveZ > 0;
   const baseSpeed = state.isFlying ? 11.2 : state.inWater ? 3.4 : state.isSneaking ? 1.9 : sprinting ? 6.2 : 4.6;
@@ -69,6 +71,7 @@ export function stepPlayerPhysics(
   }
   if (isSurvival) stepPlayerVitals(state, chunks, dt, onDamage);
 
+  let airVelocityAfterSweep: number | undefined;
   if (state.isFlying) {
     const vy = keys.jump ? 9.0 : state.isSneaking ? -9.0 : 0;
     state.velocity.y += (vy - state.velocity.y) * (1 - Math.exp(-dt * 12));
@@ -81,16 +84,22 @@ export function stepPlayerPhysics(
     } else if (state.isSneaking) state.velocity.y = -3.4;
     state.velocity.y = Math.max(-5.2, Math.min(6.4, state.velocity.y));
   } else {
-    state.velocity.y -= 28.0 * dt;
-    if (keys.jump && state.isGrounded) { state.velocity.y = 8.6; state.isGrounded = false; }
-    state.velocity.y = Math.max(-36, state.velocity.y);
+    // Integrate gravity using average vertical velocity for this frame.
+    // This keeps the normal 1.25-block jump consistent at 20–120Hz.
+    if (keys.jump && state.isGrounded) { state.velocity.y = 8.4; state.isGrounded = false; }
+    airVelocityAfterSweep = Math.max(-36, state.velocity.y - 28.0 * dt);
+    state.velocity.y = (state.velocity.y + airVelocityAfterSweep) * 0.5;
   }
 
   const prevX = state.position.x, prevZ = state.position.z;
   const guardEdge = state.isSneaking && state.isGrounded && !state.isFlying && !state.inWater;
   sweepPlayerX(chunks, state.position, state.velocity, dt, r, h, guardEdge);
   sweepPlayerZ(chunks, state.position, state.velocity, dt, r, h, guardEdge);
+  const sweepYVelocity = state.velocity.y;
   const vRes = sweepPlayerY(chunks, state.position, state.velocity, dt, r, h, state.wasGrounded, state.inWater, state.isFlying, isSurvival, state.highestAirY);
+  if (airVelocityAfterSweep !== undefined && !vRes.grounded && state.velocity.y === sweepYVelocity) {
+    state.velocity.y = airVelocityAfterSweep;
+  }
   state.isGrounded = vRes.grounded;
   if (vRes.fallDamage > 0) onDamage(vRes.fallDamage);
   depenetratePlayer(chunks, state.position, r, h);

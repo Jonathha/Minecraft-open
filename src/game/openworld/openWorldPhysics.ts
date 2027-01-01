@@ -193,7 +193,7 @@ export class OpenWorldPhysics {
   /** Spawn a falling Sand/Gravel entity at integer voxel cell (bx, by, bz). */
   private spawnFalling(chunks: OpenWorldChunks, block: OWBlock, bx: number, by: number, bz: number) {
     if (!this.atlas) return;
-    chunks.setBlock(bx, by, bz, OWBlock.AIR, true, 0, false);
+    if (!chunks.setBlock(bx, by, bz, OWBlock.AIR, true, 0, false)) return;
     this.scheduleWaterAround(bx, by, bz);
     const mesh = new THREE.Mesh(this.getGeo(block, true), this.atlas.opaqueMaterial);
     mesh.position.set(bx, by, bz);
@@ -335,17 +335,21 @@ export class OpenWorldPhysics {
         f.vz = 0;
       }
 
-      const landBelowY = Math.floor(ny - 0.5 + 0.5);
-      if (ny < 1 || f.age > 12 || chunks.isSolid(Math.floor(f.x + 0.5), landBelowY - 1, Math.floor(f.z + 0.5))) {
-        const placeX = Math.floor(f.x + 0.5);
-        const placeY = Math.max(1, Math.min(WORLD_HEIGHT - 1, landBelowY));
-        const placeZ = Math.floor(f.z + 0.5);
+      // A 50ms frame at terminal speed can cross more than one voxel.
+      // Sweep every crossed support top so a fast sand block cannot tunnel.
+      const placeX = Math.floor(f.x + 0.5);
+      const placeZ = Math.floor(f.z + 0.5);
+      let supportY = -1;
+      for (let y = Math.floor(f.y - 1 + 0.001); y >= Math.max(0, Math.ceil(ny - 1 - 0.001)); y--) {
+        if (chunks.isSolid(placeX, y, placeZ)) { supportY = y; break; }
+      }
+      if (ny < 1 || f.age > 12 || supportY >= 0) {
+        const placeY = supportY + 1;
         const existing = chunks.getBlock(placeX, placeY, placeZ);
-        if (existing === OWBlock.AIR || isLiquidOW(existing) || isWaterBreakableOW(existing)) {
-          if (isWaterBreakableOW(existing)) {
-            this.spawnDrop(chunks, existing, placeX, placeY, placeZ, 1);
-          }
-          chunks.setBlock(placeX, placeY, placeZ, f.block, true, 0, true);
+        const replaceable = existing === OWBlock.AIR || isLiquidOW(existing) || isWaterBreakableOW(existing);
+        if (supportY >= 0 && placeY < WORLD_HEIGHT && replaceable &&
+            chunks.setBlock(placeX, placeY, placeZ, f.block, true, 0, true)) {
+          if (isWaterBreakableOW(existing)) this.spawnDrop(chunks, existing, placeX, placeY, placeZ, 1);
           this.scheduleWaterAround(placeX, placeY, placeZ);
         } else {
           this.spawnDrop(chunks, f.block, f.x, f.y, f.z, 1);
@@ -434,7 +438,7 @@ export class OpenWorldPhysics {
   }
 
   private canFlowInto(chunks: OpenWorldChunks, bx: number, by: number, bz: number): boolean {
-    if (by < 0 || by >= WORLD_HEIGHT) return false;
+    if (by < 0 || by >= WORLD_HEIGHT || !chunks.isChunkLoadedAtWorld(bx, bz)) return false;
     const b = chunks.getBlock(bx, by, bz);
     return b === OWBlock.AIR || isWaterBreakableOW(b);
   }
@@ -461,7 +465,7 @@ export class OpenWorldPhysics {
       if (lvl >= 1 && lvl < 8) {
         let adjSources = 0;
         for (const [dx, dz] of horizDirs) {
-          if (chunks.isLiquid(bx + dx, by, bz + dz) && chunks.getWaterLevel(bx + dx, by, bz + dz) === 0) {
+          if (chunks.isChunkLoadedAtWorld(bx + dx, bz + dz) && chunks.isLiquid(bx + dx, by, bz + dz) && chunks.getWaterLevel(bx + dx, by, bz + dz) === 0) {
             adjSources++;
           }
         }
@@ -479,17 +483,21 @@ export class OpenWorldPhysics {
         const aboveIsWater = chunks.isLiquid(bx, by + 1, bz);
         let bestNeighborLevel = 99;
         for (const [dx, dz] of horizDirs) {
-          if (chunks.isLiquid(bx + dx, by, bz + dz)) {
-            const nl = chunks.getWaterLevel(bx + dx, by, bz + dz);
+          const nx = bx + dx, nz = bz + dz;
+          if (chunks.isChunkLoadedAtWorld(nx, nz) && chunks.isLiquid(nx, by, nz)) {
+            const nl = chunks.getWaterLevel(nx, by, nz);
+            // Only a waterfall still fed from above acts as a strong feeder.
+            // Orphan level-8 cells must not sustain one another forever.
+            if (nl >= 8 && !chunks.isLiquid(nx, by + 1, nz)) continue;
             const eff = nl >= 8 ? 0 : nl;
             if (eff < bestNeighborLevel) bestNeighborLevel = eff;
           }
         }
         const expectedLevel = aboveIsWater ? 8 : bestNeighborLevel < 7 ? bestNeighborLevel + 1 : 99;
-        if (expectedLevel > lvl) {
-          if (expectedLevel >= 8 && !aboveIsWater) {
+        if (expectedLevel !== lvl) {
+          if (expectedLevel === 99) {
             chunks.setBlock(bx, by, bz, OWBlock.AIR, true, 0, false);
-          } else if (expectedLevel < 8) {
+          } else {
             chunks.setBlock(bx, by, bz, OWBlock.WATER, true, expectedLevel, false);
           }
           this.scheduleWaterAround(bx, by, bz);
@@ -523,6 +531,7 @@ export class OpenWorldPhysics {
       for (const [dx, dz] of horizDirs) {
         const nx = bx + dx;
         const nz = bz + dz;
+        if (!chunks.isChunkLoadedAtWorld(nx, nz)) continue;
         const nb = chunks.getBlock(nx, by, nz);
         if (this.canFlowInto(chunks, nx, by, nz)) {
           if (isWaterBreakableOW(nb)) {

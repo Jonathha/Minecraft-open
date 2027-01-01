@@ -1,6 +1,8 @@
 import type { OpenWorldSnapshot } from '../../game/openworld/openWorldManager';
 import type { OWSlotItem } from '../../game/openworld/blocks';
 
+export type CloudQuality = 'off' | 'fast' | 'fancy';
+
 export interface OpenWorldOverlayProps {
   snapshot: OpenWorldSnapshot;
   debugOpen: boolean;
@@ -15,6 +17,12 @@ export interface OpenWorldOverlayProps {
   onSetMode: (mode: 'survival' | 'creative') => void;
   onSetTime: (preset: 'morning' | 'noon' | 'sunset' | 'night') => void;
   onSetRenderDistance: (rd: number) => void;
+  cloudQuality: CloudQuality;
+  onSetCloudQuality: (quality: CloudQuality) => void;
+  mouseSensitivity: number;
+  onSetMouseSensitivity: (value: number) => void;
+  effectVolume: number;
+  onSetEffectVolume: (value: number) => void;
   onSave: () => void;
   onTeleportSpawn: () => void;
   onExitToMenu: () => void;

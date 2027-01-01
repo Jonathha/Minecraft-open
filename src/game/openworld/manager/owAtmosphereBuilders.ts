@@ -3,6 +3,7 @@
  */
 
 import * as THREE from 'three';
+import { buildCloudTiles } from './owCloudMesh';
 
 export interface AtmosphereParts {
   skyMat: THREE.ShaderMaterial;
@@ -11,8 +12,7 @@ export interface AtmosphereParts {
   moonMesh: THREE.Mesh;
   starPoints: THREE.Points;
   starMat: THREE.PointsMaterial;
-  cloudGroup: THREE.Group;
-  cloudOffsets: Array<{ x: number; z: number; y: number }>;
+  clouds: ReturnType<typeof buildCloudTiles>;
   hemiLight: THREE.HemisphereLight;
   dirLight: THREE.DirectionalLight;
 }
@@ -31,7 +31,9 @@ export function buildAtmosphereParts(
       uHorizon: { value: dayHorizon.clone() },
     },
     vertexShader: `varying float vY; void main() { vY = normalize(position).y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-    fragmentShader: `uniform vec3 uZenith; uniform vec3 uHorizon; varying float vY; void main() { float t = smoothstep(-0.08, 0.72, clamp(vY, -0.2, 1.0)); gl_FragColor = vec4(mix(uHorizon, uZenith, t), 1.0); }`,
+    fragmentShader: `uniform vec3 uZenith; uniform vec3 uHorizon; varying float vY; void main() { float t = smoothstep(-0.08, 0.72, clamp(vY, -0.2, 1.0)); gl_FragColor = vec4(mix(uHorizon, uZenith, t), 1.0);
+      #include <colorspace_fragment>
+    }`,
   });
   const skyDome = new THREE.Mesh(new THREE.SphereGeometry(210, 20, 14), skyMat);
   skyDome.frustumCulled = false;
@@ -63,24 +65,13 @@ export function buildAtmosphereParts(
   starPoints.frustumCulled = false;
   worldGroup.add(starPoints);
 
-  const cloudGroup = new THREE.Group();
-  const cloudOffsets: Array<{ x: number; z: number; y: number }> = [];
-  const cloudMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.74, fog: true });
-  const cloudGeo = new THREE.BoxGeometry(16, 1.5, 11);
-  for (let i = 0; i < 26; i++) {
-    const m = new THREE.Mesh(cloudGeo, cloudMat);
-    const ox = ((i * 47) % 240) - 120, oz = ((i * 83) % 240) - 120, oy = 57 + (i % 3) * 0.5;
-    m.position.set(ox, oy, oz);
-    m.scale.set(0.85 + (i % 4) * 0.45, 1, 0.75 + ((i + 2) % 3) * 0.5);
-    cloudOffsets.push({ x: ox, z: oz, y: oy });
-    cloudGroup.add(m);
-  }
-  worldGroup.add(cloudGroup);
+  const clouds = buildCloudTiles();
+  worldGroup.add(clouds.group);
 
   const hemiLight = new THREE.HemisphereLight(0xd9edff, 0x6b7060, 0.56);
   const dirLight = new THREE.DirectionalLight(0xfff5de, 0.62);
   dirLight.position.set(40, 80, 25);
-  worldGroup.add(hemiLight, dirLight);
+  worldGroup.add(hemiLight, dirLight, dirLight.target);
 
-  return { skyMat, skyDome, sunMesh, moonMesh, starPoints, starMat, cloudGroup, cloudOffsets, hemiLight, dirLight };
+  return { skyMat, skyDome, sunMesh, moonMesh, starPoints, starMat, clouds, hemiLight, dirLight };
 }

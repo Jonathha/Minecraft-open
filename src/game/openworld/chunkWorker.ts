@@ -26,7 +26,7 @@ interface CachedChunk {
 
 type WorkerRequest =
   | { type: 'init'; seedString: string; worldType: OpenWorldConfig['worldType'] }
-  | { type: 'generate'; cx: number; cz: number; deltas?: Array<[number, number]> }
+  | { type: 'generate'; cx: number; cz: number; deltas?: Array<[number, number]>; editRevision: number }
   | { type: 'setBlock'; cx: number; cz: number; lx: number; y: number; lz: number; block: number; waterLevel: number }
   | { type: 'unload'; cx: number; cz: number }
   | { type: 'reset' };
@@ -102,6 +102,12 @@ self.onmessage = (ev: MessageEvent<WorkerRequest>) => {
       c = generateChunkPayload(sampler, msg.cx, msg.cz, msg.deltas);
       cache.set(k, c);
     }
+    const meshNeighborKeys: string[] = [];
+    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+      if (!dx && !dz) continue;
+      const neighbor = key(msg.cx + dx, msg.cz + dz);
+      if (cache.has(neighbor)) meshNeighborKeys.push(neighbor);
+    }
     const { sampleBlock, sampleWaterLevel } = getNeighborSampler(msg.cx, msg.cz, c);
     const mesh = buildChunkMeshBuffers(
       c.blocks,
@@ -150,6 +156,8 @@ self.onmessage = (ev: MessageEvent<WorkerRequest>) => {
         grassTint: grassCopy,
         foliageTint: foliageCopy,
         mesh,
+        meshNeighborKeys,
+        editRevision: msg.editRevision,
       },
       transferList
     );

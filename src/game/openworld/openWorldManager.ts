@@ -25,6 +25,7 @@ import { createEmptyKeys, type OpenWorldSnapshot, type StartOpenWorldOptions } f
 
 export { SEA_LEVEL, type OpenWorldSnapshot };
 const _camDir = new THREE.Vector3();
+const _rayOrigin = new THREE.Vector3();
 
 export class OpenWorldManager {
   public active = false;
@@ -36,6 +37,7 @@ export class OpenWorldManager {
   public mobileMove = { x: 0, y: 0 };
   public mobileSneak = false;
   public mouseSensitivity = 1.0;
+  private cloudMode: 'off' | 'fast' | 'fancy' = 'fancy';
   public hotbar: (OWSlotItem | null)[] = getInitialHotbar('survival');
   public selectedSlot = 0;
   public health = 20;
@@ -76,11 +78,13 @@ export class OpenWorldManager {
     this.health = b.health; this.timeOfDay = b.timeOfDay; this.hotbar = b.hotbar; this.selectedSlot = 0;
     this.clearInputs(); this.lastClimate = this.sampler.sampleClimate(b.spawnPos.x, b.spawnPos.z);
     this.atmosphere = mountBootstrappedScene(b, this.p, this.scene, this.camera, this.worldGroup, this.physics, this.particles, this.overlays);
+    this.atmosphere.setCloudMode(this.cloudMode);
     this.active = true; void this.saveWorld(false); this.onSyncUI?.();
   }
   public stop() {
     this.active = false; this.stopBreak(); this.stopPlace(); this.clearInputs(); this.physics.clear(); this.particles.clear();
     this.chunks?.disposeAll(); this.chunks = null; this.overlays.dispose(); this.scene.remove(this.worldGroup);
+    this.atmosphere?.dispose(); openWorldAudio.stop();
     this.worldGroup.clear(); this.atmosphere = null; this.scene.fog = null;
     this.camera.fov = this.p.baseFov; this.camera.far = 200; this.camera.updateProjectionMatrix();
   }
@@ -91,13 +95,19 @@ export class OpenWorldManager {
   public handleKeyUp(e: KeyboardEvent) { const h = this.inputHost(); dispatchKeyUp(h, e); this.syncHost(h); }
   public handleMouseMove(dx: number, dy: number) { const h = this.inputHost(); dispatchMouseMove(h, dx, dy); this.syncHost(h); }
   private getDeps(): InteractionDeps | null {
-    if (!this.chunks || !this.config) return null; this.camera.getWorldDirection(_camDir);
-    return { chunks: this.chunks, physics: this.physics, particles: this.particles, overlays: this.overlays, hotbar: this.hotbar, selectedSlot: this.selectedSlot, mode: this.config.mode, position: this.p.position, health: this.health, maxHealth: this.maxHealth, underwater: this.p.underwater, onGroundOrFlying: this.p.isGrounded || this.p.isFlying, hit: this.chunks.raycast(this.camera.position, _camDir, 5.5), setHealth: (h) => { this.health = h; }, onHandSwing: this.onHandSwing, onSyncUI: this.onSyncUI };
+    if (!this.chunks || !this.config) return null;
+    // Input can arrive between render frames: target from the live player pose.
+    const { position, yaw, pitch, eyeOffset } = this.p;
+    _rayOrigin.set(position.x, position.y + eyeOffset, position.z);
+    _camDir.set(-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch));
+    return { chunks: this.chunks, physics: this.physics, particles: this.particles, overlays: this.overlays, hotbar: this.hotbar, selectedSlot: this.selectedSlot, mode: this.config.mode, position: this.p.position, health: this.health, maxHealth: this.maxHealth, underwater: this.p.underwater, onGroundOrFlying: this.p.isGrounded || this.p.isFlying, hit: this.chunks.raycast(_rayOrigin, _camDir, 5.5), setHealth: (h) => { this.health = h; }, onHandSwing: this.onHandSwing, onSyncUI: this.onSyncUI };
   }
   public startBreak() { this.interact.miningHeld = true; const d = this.getDeps(); if (d) tryStartBreak(this.interact, d); }
   public stopBreak() { this.interact.miningHeld = false; this.interact.miningTarget = null; this.interact.miningProgress = 0; this.overlays.hideCrack(); }
   public startPlace() { this.interact.placeHeld = true; const d = this.getDeps(); if (d) executePlaceOrUse(d); this.interact.placeCooldown = 0.2; }
   public stopPlace() { this.interact.placeHeld = false; this.interact.placeCooldown = 0; }
+  public setCloudMode(mode: 'off' | 'fast' | 'fancy') { this.cloudMode = mode; this.atmosphere?.setCloudMode(mode); }
+  public setEffectVolume(volume: number) { openWorldAudio.setVolume(volume); }
   public setMode(mode: 'survival' | 'creative') { if (!this.config) return; this.config.mode = mode; if (mode === 'survival') this.p.isFlying = false; else this.health = this.maxHealth; this.onSyncUI?.(); }
   public setTimePreset(preset: 'morning' | 'noon' | 'sunset' | 'night') { this.timeOfDay = preset === 'morning' ? 0.08 : preset === 'noon' ? 0.25 : preset === 'sunset' ? 0.52 : 0.78; this.onSyncUI?.(); }
   public setRenderDistance(rd: number) { if (!this.config || !this.chunks) return; const c = Math.max(3, Math.min(8, Math.round(rd))); this.config.renderDistance = c; this.chunks.setRenderDistance(c); this.onSyncUI?.(); }
@@ -118,10 +128,11 @@ export class OpenWorldManager {
     if ((this.timeOfDay += dt / 480) >= 1) { this.timeOfDay -= 1; this.dayNumber += 1; }
     this.atmosphere?.update(this.scene, this.p.position, this.timeOfDay, this.p.underwater, this.config.renderDistance);
     stepPlayerPhysics(this.p, this.keys, this.mobileMove, this.mobileSneak, this.chunks, this.camera, this.config.mode === 'survival', dt, (d) => this.takeDamage(d), () => this.teleportToSpawn());
+    openWorldAudio.updateListener(this.p.position, this.p.yaw, this.p.underwater);
     this.physics.update(dt, this.chunks, this.p.position, (b, n) => { const ok = this.giveBlockToInventory(b, n); if (ok) { openWorldAudio.playStep(OW_BLOCK_META[b]?.sound ?? 'grass', 0.22); this.onSyncUI?.(); } return ok; });
     if ((this.climateTimer += dt) >= 0.2) { this.climateTimer = 0; this.lastClimate = this.sampler.sampleClimate(this.p.position.x, this.p.position.z); }
     const deps = this.getDeps(); if (deps) stepInteraction(this.interact, deps, dt);
-    this.particles.update(dt); if ((this.autoSaveTimer += dt) >= 20) { this.autoSaveTimer = 0; void this.saveWorld(false); }
+    this.particles.update(dt, this.chunks); if ((this.autoSaveTimer += dt) >= 20) { this.autoSaveTimer = 0; void this.saveWorld(false); }
   }
   public getSnapshot(): OpenWorldSnapshot { return buildOpenWorldSnapshot({ active: this.active, config: this.config, climate: this.lastClimate, position: this.p.position, yaw: this.p.yaw, health: this.health, maxHealth: this.maxHealth, isFlying: this.p.isFlying, inWater: this.p.inWater, underwater: this.p.underwater, isSprinting: this.p.isSprinting, fps: this.fps, loadedChunks: this.chunks?.chunks.size ?? 0, timeOfDay: this.timeOfDay, dayNumber: this.dayNumber, hotbar: this.hotbar, selectedSlot: this.selectedSlot, miningActive: this.interact.miningTarget !== null, hurtFlashUntil: this.hurtFlashUntil, savedToastAt: this.savedToastAt, targetBlockName: this.interact.targetBlockName }); }
 }

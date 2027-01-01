@@ -44,6 +44,8 @@ export interface WorkerChunkReady {
   grassTint: Uint8Array;
   foliageTint: Uint8Array;
   mesh: ChunkMeshBuffers;
+  meshNeighborKeys: string[];
+  editRevision: number;
 }
 
 export function chunkKey(cx: number, cz: number): string {

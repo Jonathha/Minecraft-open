@@ -206,36 +206,40 @@ export const GameModalsAndOverlays: React.FC<GameModalsAndOverlaysProps> = ({
         onOpenRanking={onOpenRanking}
       />
 
-      <AntiCheatTestPanel
-        engine={engine}
-        belowTopHud={gameState === 'lobby' || gameState === 'match'}
-        onSimulateBanModal={() => {
-          document.exitPointerLock?.();
-          const currentVl = engine?.antiCheat.getViolationLevel() || 8.0;
-          setBanReason('Scaffold / Colocação de blocos anormal');
-          setBanVL(Math.max(currentVl, 8.0));
-          setBanModalOpen(true);
-        }}
-        onOpenRejectionLogs={() => {
-          document.exitPointerLock?.();
-          setLogsModalOpen(true);
-        }}
-      />
+      {gameState !== 'openworld' && (
+        <>
+          <AntiCheatTestPanel
+            engine={engine}
+            belowTopHud={gameState === 'lobby' || gameState === 'match'}
+            onSimulateBanModal={() => {
+              document.exitPointerLock?.();
+              const currentVl = engine?.antiCheat.getViolationLevel() || 8.0;
+              setBanReason('Scaffold / Colocação de blocos anormal');
+              setBanVL(Math.max(currentVl, 8.0));
+              setBanModalOpen(true);
+            }}
+            onOpenRejectionLogs={() => {
+              document.exitPointerLock?.();
+              setLogsModalOpen(true);
+            }}
+          />
 
-      <AntiCheatLogsButton
-        rejectionCount={rejectionCount}
-        belowTopHud={gameState === 'lobby' || gameState === 'match'}
-        onOpen={() => setLogsModalOpen(true)}
-      />
-      <AntiCheatLogsModal isOpen={logsModalOpen} onClose={() => setLogsModalOpen(false)} />
+          <AntiCheatLogsButton
+            rejectionCount={rejectionCount}
+            belowTopHud={gameState === 'lobby' || gameState === 'match'}
+            onOpen={() => setLogsModalOpen(true)}
+          />
+          <AntiCheatLogsModal isOpen={logsModalOpen} onClose={() => setLogsModalOpen(false)} />
 
-      {banModalOpen && (
-        <BanTestModal
-          reason={banReason}
-          vlScore={banVL}
-          onClose={() => setBanModalOpen(false)}
-          onResetVL={() => engine?.antiCheat.reset()}
-        />
+          {banModalOpen && (
+            <BanTestModal
+              reason={banReason}
+              vlScore={banVL}
+              onClose={() => setBanModalOpen(false)}
+              onResetVL={() => engine?.antiCheat.reset()}
+            />
+          )}
+        </>
       )}
 
       {reportModalOpen && (gameState === 'match' || gameState === 'ended' || gameState === 'replay') && (

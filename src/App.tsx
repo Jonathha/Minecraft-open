@@ -12,12 +12,29 @@ import { OpenWorldModal } from './components/OpenWorldModal';
 import { OpenWorldOverlay } from './components/OpenWorldOverlay';
 import { OW_CRAFT_RECIPES } from './game/openworld/blocks';
 
+type OWPreferences = { mouseSensitivity: number; effectVolume: number; cloudQuality: 'off' | 'fast' | 'fancy' };
+const OW_PREFERENCES_KEY = 'ow_preferences_v1';
+const DEFAULT_OW_PREFERENCES: OWPreferences = { mouseSensitivity: 1, effectVolume: 1, cloudQuality: 'fancy' };
+function readOWPreferences(): OWPreferences {
+  try {
+    const value = JSON.parse(localStorage.getItem(OW_PREFERENCES_KEY) ?? '{}');
+    const legacySensitivity = Number(localStorage.getItem('bw_sensitivity'));
+    const defaultSensitivity = Number.isFinite(legacySensitivity) && legacySensitivity >= 0.3 && legacySensitivity <= 3 ? legacySensitivity : 1;
+    return {
+      mouseSensitivity: Number.isFinite(value.mouseSensitivity) ? Math.max(0.3, Math.min(3, value.mouseSensitivity)) : defaultSensitivity,
+      effectVolume: Number.isFinite(value.effectVolume) ? Math.max(0, Math.min(1, value.effectVolume)) : 1,
+      cloudQuality: value.cloudQuality === 'off' || value.cloudQuality === 'fast' ? value.cloudQuality : 'fancy',
+    };
+  } catch { return DEFAULT_OW_PREFERENCES; }
+}
+
 export default function App() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const engineRef = useRef<GameEngine | null>(null);
   const prevActiveShopRef = useRef<'item_shop' | 'upgrade_shop' | null>(null);
   const needsResumeAfterShopRef = useRef(false);
   const skipCanvasActionRef = useRef(false);
+  const owPointerLockUnavailable = useRef(false);
 
   const [activeShop, setActiveShop] = useState<'item_shop' | 'upgrade_shop' | null>(null);
   const [banModalOpen, setBanModalOpen] = useState(false);
@@ -34,6 +51,7 @@ export default function App() {
   const [owInventoryOpen, setOwInventoryOpen] = useState(false);
   const [owPauseOpen, setOwPauseOpen] = useState(false);
   const [owDebugOpen, setOwDebugOpen] = useState(false);
+  const [owPreferences, setOwPreferences] = useState<OWPreferences>(readOWPreferences);
 
   const {
     gameState,
@@ -78,7 +96,25 @@ export default function App() {
     setBanModalOpen,
   });
 
-  const { rejectionCount } = useRejectionLogsListener(setLogsModalOpen);
+  useEffect(() => {
+    if (gameState === 'openworld') {
+      try { localStorage.setItem(OW_PREFERENCES_KEY, JSON.stringify(owPreferences)); } catch { /* storage unavailable */ }
+      const ow = engineRef.current?.openWorld;
+      if (ow) {
+        ow.mouseSensitivity = owPreferences.mouseSensitivity;
+        ow.setEffectVolume(owPreferences.effectVolume);
+        ow.setCloudMode(owPreferences.cloudQuality);
+      }
+    }
+  }, [gameState, owPreferences]);
+
+  useEffect(() => {
+    if (gameState === 'openworld' && !owInventoryOpen && !owPauseOpen && !owModalOpen) {
+      canvasRef.current?.focus({ preventScroll: true });
+    }
+  }, [gameState, owInventoryOpen, owPauseOpen, owModalOpen]);
+
+  const { rejectionCount } = useRejectionLogsListener(setLogsModalOpen, gameState !== 'openworld');
   useGameInput({
     engineRef,
     canvasRef,
@@ -125,6 +161,9 @@ export default function App() {
     if (gameState !== 'openworld') {
       setOwInventoryOpen(false);
       setOwPauseOpen(false);
+    } else {
+      setLogsModalOpen(false);
+      setBanModalOpen(false);
     }
     if (owInventoryOpen || owPauseOpen || owModalOpen) {
       engineRef.current?.openWorld.clearInputs();
@@ -183,6 +222,13 @@ export default function App() {
     const engine = engineRef.current;
     if (!engine || activeShop || gameState === 'menu' || gameState === 'ended' || gameState === 'replay' || banModalOpen || logsModalOpen || reportModalOpen || mailboxOpen || rankingOpen || owModalOpen || owInventoryOpen || owPauseOpen) return;
     if (!isMobile && document.pointerLockElement !== canvasRef.current) {
+      if (gameState === 'openworld' && !owPointerLockUnavailable.current && typeof canvasRef.current?.requestPointerLock === 'function') {
+        skipCanvasActionRef.current = true;
+        window.setTimeout(() => { skipCanvasActionRef.current = false; }, 0);
+        try { canvasRef.current.requestPointerLock()?.catch?.(() => { owPointerLockUnavailable.current = true; }); }
+        catch { owPointerLockUnavailable.current = true; }
+        return;
+      }
       if (needsResumeAfterShopRef.current) {
         needsResumeAfterShopRef.current = false;
         skipCanvasActionRef.current = true;
@@ -253,6 +299,7 @@ export default function App() {
       <canvas
         ref={canvasRef}
         id="game-canvas"
+        tabIndex={gameState === 'openworld' ? -1 : undefined}
         onMouseDown={handleCanvasMouseDown}
         onMouseUp={handleCanvasMouseUp}
         onTouchStart={handleCanvasTouchStart}
@@ -422,6 +469,7 @@ export default function App() {
           isOpen={owModalOpen}
           onClose={() => setOwModalOpen(false)}
           onCreateWorld={(opts) => {
+            setOwPreferences(readOWPreferences());
             if (isMobile) requestGameFullscreen();
             setOwModalOpen(false);
             setOwInventoryOpen(false);
@@ -429,6 +477,7 @@ export default function App() {
             engineRef.current?.startOpenWorld(opts);
           }}
           onLoadWorld={(saved) => {
+            setOwPreferences(readOWPreferences());
             if (isMobile) requestGameFullscreen();
             setOwModalOpen(false);
             setOwInventoryOpen(false);
@@ -452,10 +501,14 @@ export default function App() {
             }
           }}
           onCloseInventory={() => setOwInventoryOpen(false)}
-          onToggleInventory={() => setOwInventoryOpen((prev) => !prev)}
+          onToggleInventory={() => {
+            if (owPauseOpen) return;
+            if (!owInventoryOpen) { document.exitPointerLock?.(); engineRef.current?.openWorld.clearInputs(); }
+            setOwInventoryOpen(!owInventoryOpen);
+          }}
           onPickItem={(item) => {
             const ow = engineRef.current?.openWorld;
-            if (ow) {
+            if (ow?.config?.mode === 'creative') {
               ow.setHotbarSlot(ow.selectedSlot, item);
             }
             setOwInventoryOpen(false);
@@ -464,7 +517,17 @@ export default function App() {
             const recipe = OW_CRAFT_RECIPES.find((r) => r.id === recipeId);
             if (recipe) engineRef.current?.openWorld.craft(recipe);
           }}
-          onTogglePause={(open) => setOwPauseOpen(open)}
+          onTogglePause={(open) => {
+            if (open && owInventoryOpen) return;
+            if (open) { document.exitPointerLock?.(); engineRef.current?.openWorld.clearInputs(); }
+            setOwPauseOpen(open);
+          }}
+          mouseSensitivity={owPreferences.mouseSensitivity}
+          effectVolume={owPreferences.effectVolume}
+          cloudQuality={owPreferences.cloudQuality}
+          onSetMouseSensitivity={(mouseSensitivity) => setOwPreferences((p) => ({ ...p, mouseSensitivity }))}
+          onSetEffectVolume={(effectVolume) => setOwPreferences((p) => ({ ...p, effectVolume }))}
+          onSetCloudQuality={(cloudQuality) => setOwPreferences((p) => ({ ...p, cloudQuality }))}
           onSetMode={(mode) => engineRef.current?.openWorld.setMode(mode)}
           onSetTime={(preset) => engineRef.current?.openWorld.setTimePreset(preset)}
           onSetRenderDistance={(rd) => engineRef.current?.openWorld.setRenderDistance(rd)}
@@ -473,14 +536,15 @@ export default function App() {
           onExitToMenu={() => {
             setOwPauseOpen(false);
             setOwInventoryOpen(false);
-            const ow = engineRef.current?.openWorld;
-            if (ow) {
-              void ow.saveWorld(false).finally(() => {
-                engineRef.current?.startMenu();
-              });
-            } else {
-              engineRef.current?.startMenu();
-            }
+            const engine = engineRef.current;
+            const finish = () => {
+              if (!engine) return;
+              engine.startMenu();
+              // The menu render loop exits before its periodic UI sync.
+              engine.onSyncUI?.();
+            };
+            if (engine?.openWorld) void engine.openWorld.saveWorld(false).finally(finish);
+            else finish();
           }}
           onMobileMove={(x, y) => {
             if (engineRef.current) {

@@ -3,12 +3,13 @@
  *
  * Uses the 47 open-source CC BY-SA 3.0 voxel sound effects from
  * luanti-org/minetest_game (bundled in /public/sounds/, see LICENSE.txt).
- * Respects the global SoundManager mute toggle and adds natural per-play
- * variant selection and subtle pitch jitter.
+ * Keeps the licensed samples and global mute toggle. The local mixer
+ * balances clip levels, trims silent edges and limits overlapping effects.
  */
 
 import { sounds } from '../audio/soundManager';
 import type { SoundMaterial } from './blocks';
+import { measureSample, spatialMix, type SampleWindow, type SoundPoint } from './openWorldAudioMix';
 
 const STEP_CLIPS: Record<SoundMaterial, string[]> = {
   grass: ['default_grass_footstep.1.ogg', 'default_grass_footstep.2.ogg', 'default_grass_footstep.3.ogg'],
@@ -37,7 +38,7 @@ const HIT_CLIPS: Record<SoundMaterial, string[]> = {
   leaves: ['default_dig_snappy.ogg'],
   metal: ['default_dig_metal.ogg'],
   glass: ['default_glass_footstep.ogg'],
-  water: ['default_water_footstep.1.ogg'],
+  water: ['default_water_footstep.1.ogg', 'default_water_footstep.2.ogg'],
 };
 
 const BREAK_CLIPS: Record<SoundMaterial, string[]> = {
@@ -47,8 +48,8 @@ const BREAK_CLIPS: Record<SoundMaterial, string[]> = {
   gravel: ['default_gravel_dug.1.ogg', 'default_gravel_dug.2.ogg'],
   snow: ['default_snow_footstep.2.ogg', 'default_dug_node.1.ogg'],
   ice: ['default_ice_dug.ogg'],
-  stone: ['default_dug_node.2.ogg', 'default_dig_cracky.2.ogg'],
-  wood: ['default_dig_choppy.2.ogg', 'default_dug_node.1.ogg'],
+  stone: ['default_dig_cracky.1.ogg', 'default_dig_cracky.2.ogg', 'default_dug_node.2.ogg'],
+  wood: ['default_dig_choppy.1.ogg', 'default_dig_choppy.2.ogg'],
   leaves: ['default_dig_snappy.ogg'],
   metal: ['default_dug_metal.1.ogg'],
   glass: ['default_break_glass.1.ogg', 'default_break_glass.2.ogg'],
@@ -70,11 +71,21 @@ const PLACE_CLIPS: Record<SoundMaterial, string[]> = {
   water: ['default_water_footstep.1.ogg'],
 };
 
+interface DecodedClip { buffer: AudioBuffer; window: SampleWindow }
+
 class OpenWorldAudio {
   private ctx: AudioContext | null = null;
-  private buffers = new Map<string, AudioBuffer>();
-  private loading = new Map<string, Promise<AudioBuffer | null>>();
-  private preloaded = false;
+  private master: GainNode | null = null;
+  private tone: BiquadFilterNode | null = null;
+  private buffers = new Map<string, DecodedClip>();
+  private loading = new Map<string, Promise<DecodedClip | null>>();
+  private lastVariant = new WeakMap<string[], string>();
+  private voices = new Set<AudioBufferSourceNode>();
+  private volume = 1;
+  private generation = 0;
+  private listener = { x: 0, y: 0, z: 0 };
+  private yaw = 0;
+  private underwater = false;
 
   private ensureCtx(): AudioContext | null {
     if (typeof window === 'undefined') return null;
@@ -82,41 +93,76 @@ class OpenWorldAudio {
       const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!Ctx) return null;
       this.ctx = new Ctx();
+      const ctx = this.ctx;
+      const lowCut = ctx.createBiquadFilter();
+      lowCut.type = 'highpass';
+      lowCut.frequency.value = 65;
+      this.tone = ctx.createBiquadFilter();
+      this.tone.type = 'lowpass';
+      this.tone.frequency.value = this.underwater ? 900 : 16000;
+      const compressor = ctx.createDynamicsCompressor();
+      compressor.threshold.value = -18;
+      compressor.knee.value = 16;
+      compressor.ratio.value = 3;
+      compressor.attack.value = 0.004;
+      compressor.release.value = 0.13;
+      this.master = ctx.createGain();
+      this.master.gain.value = this.volume;
+      lowCut.connect(this.tone);
+      this.tone.connect(compressor);
+      compressor.connect(ctx.destination);
+      this.master.connect(lowCut);
     }
-    if (this.ctx.state === 'suspended') {
-      this.ctx.resume().catch(() => {});
-    }
+    if (this.ctx.state === 'suspended') void this.ctx.resume().catch(() => {});
     return this.ctx;
   }
 
-  public preload() {
-    if (this.preloaded) return;
-    this.preloaded = true;
-    const all = new Set<string>(['player_damage.ogg']);
-    for (const dict of [STEP_CLIPS, HIT_CLIPS, BREAK_CLIPS, PLACE_CLIPS]) {
-      for (const list of Object.values(dict)) {
-        for (const f of list) all.add(f);
-      }
-    }
-    all.forEach((f) => {
-      void this.loadClip(f);
-    });
+  public setVolume(value: number) {
+    this.volume = Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 1;
+    if (this.master && this.ctx) this.master.gain.setTargetAtTime(this.volume, this.ctx.currentTime, 0.025);
   }
 
-  private async loadClip(file: string): Promise<AudioBuffer | null> {
+  public updateListener(position: SoundPoint, yaw: number, underwater: boolean) {
+    this.listener.x = position.x;
+    this.listener.y = position.y;
+    this.listener.z = position.z;
+    this.yaw = yaw;
+    if (underwater !== this.underwater) {
+      this.underwater = underwater;
+      if (this.tone && this.ctx) this.tone.frequency.setTargetAtTime(underwater ? 900 : 16000, this.ctx.currentTime, 0.08);
+    }
+  }
+
+  public stop() {
+    this.generation++;
+    for (const voice of this.voices) { try { voice.stop(); } catch { /* already ended */ } }
+    this.voices.clear();
+    this.updateListener(this.listener, this.yaw, false);
+  }
+
+  public preload() {
+    if (!this.ensureCtx()) return;
+    const all = new Set<string>(['player_damage.ogg']);
+    for (const dict of [STEP_CLIPS, HIT_CLIPS, BREAK_CLIPS, PLACE_CLIPS]) {
+      for (const list of Object.values(dict)) for (const file of list) all.add(file);
+    }
+    for (const file of all) void this.loadClip(file);
+  }
+
+  private async loadClip(file: string): Promise<DecodedClip | null> {
     const existing = this.buffers.get(file);
     if (existing) return existing;
     const inflight = this.loading.get(file);
     if (inflight) return inflight;
-
-    const p = (async () => {
+    const promise = (async () => {
       try {
         const res = await fetch(`/sounds/${file}`);
         if (!res.ok) return null;
         const arr = await res.arrayBuffer();
-        const ctx = this.ensureCtx();
+        const ctx = this.ctx;
         if (!ctx) return null;
-        const decoded = await ctx.decodeAudioData(arr);
+        const buffer = await ctx.decodeAudioData(arr);
+        const decoded = { buffer, window: measureSample(buffer) };
         this.buffers.set(file, decoded);
         return decoded;
       } catch {
@@ -125,65 +171,100 @@ class OpenWorldAudio {
         this.loading.delete(file);
       }
     })();
-
-    this.loading.set(file, p);
-    return p;
+    this.loading.set(file, promise);
+    return promise;
   }
 
-  private playClip(file: string, volume = 0.5, pitchMin = 0.92, pitchMax = 1.08) {
-    if (!sounds.isEnabled()) return;
+  private playClip(file: string, volume: number, pitchMin: number, pitchMax: number, maxDuration: number, point?: SoundPoint) {
+    if (!sounds.isEnabled() || this.volume === 0) return;
     const ctx = this.ensureCtx();
-    if (!ctx) return;
-    const buf = this.buffers.get(file);
-    const trigger = (b: AudioBuffer) => {
+    if (!ctx || !this.master) return;
+    const generation = this.generation;
+    const requestedAt = performance.now();
+    const master = this.master;
+    const spatial = point ? spatialMix(this.listener, this.yaw, point) : { pan: 0, attenuation: 1 };
+    const trigger = (b: DecodedClip) => {
+      // Loading shouldn't release a burst of stale digging/step sounds after
+      // a pause, mute, or world transition.
+      if (generation !== this.generation || !sounds.isEnabled() || this.volume === 0 || performance.now() - requestedAt > 160) return;
+      if (ctx.state !== 'running' || this.voices.size >= 12) return;
       try {
         const src = ctx.createBufferSource();
-        src.buffer = b;
-        src.playbackRate.value = pitchMin + Math.random() * (pitchMax - pitchMin);
+        src.buffer = b.buffer;
+        const pitch = pitchMin + Math.random() * (pitchMax - pitchMin);
+        src.playbackRate.value = pitch;
+        const sampleTime = Math.min(b.window.end - b.window.start, maxDuration * pitch);
+        if (sampleTime <= 0.005) return;
+        const duration = sampleTime / pitch;
         const gain = ctx.createGain();
-        gain.gain.value = volume;
+        const now = ctx.currentTime;
+        const amp = volume * b.window.gain * spatial.attenuation * (0.94 + Math.random() * 0.12);
+        const fadeIn = Math.min(0.004, duration * 0.1);
+        const fadeOut = Math.min(0.035, duration * 0.25);
+        gain.gain.setValueAtTime(0, now);
+        gain.gain.linearRampToValueAtTime(amp, now + fadeIn);
+        gain.gain.setValueAtTime(amp, now + duration - fadeOut);
+        gain.gain.linearRampToValueAtTime(0, now + duration);
         src.connect(gain);
-        gain.connect(ctx.destination);
-        src.start();
+        const pan = spatial.pan && typeof ctx.createStereoPanner === 'function' ? ctx.createStereoPanner() : null;
+        if (pan) {
+          pan.pan.value = spatial.pan;
+          gain.connect(pan);
+          pan.connect(master);
+        } else gain.connect(master);
+        src.onended = () => {
+          this.voices.delete(src);
+          src.disconnect();
+          gain.disconnect();
+          pan?.disconnect();
+        };
+        this.voices.add(src);
+        try { src.start(now, b.window.start, sampleTime); }
+        catch (error) { this.voices.delete(src); src.disconnect(); gain.disconnect(); pan?.disconnect(); throw error; }
       } catch {
-        // Ignore transient autoplay/context errors
+        // Browser/autoplay errors must not interfere with game input.
       }
     };
-    if (buf) {
-      trigger(buf);
-    } else {
-      void this.loadClip(file).then((loaded) => {
-        if (loaded) trigger(loaded);
-      });
-    }
+    const cached = this.buffers.get(file);
+    if (cached) {
+      if (ctx.state === 'suspended') void ctx.resume().then(() => trigger(cached)).catch(() => {});
+      else trigger(cached);
+    } else void this.loadClip(file).then((loaded) => { if (loaded) trigger(loaded); });
   }
 
   private pick(list: string[]): string {
-    return list[Math.floor(Math.random() * list.length)];
+    const previous = this.lastVariant.get(list);
+    if (list.length <= 1) return list[0];
+    // Exclude the just-played variant rather than repeating the same sample.
+    const index = list.indexOf(previous ?? '');
+    const n = Math.floor(Math.random() * (list.length - (index >= 0 ? 1 : 0)));
+    const file = list[index >= 0 && n >= index ? n + 1 : n];
+    this.lastVariant.set(list, file);
+    return file;
   }
 
   public playStep(mat: SoundMaterial, volume = 0.32) {
-    this.playClip(this.pick(STEP_CLIPS[mat] ?? STEP_CLIPS.stone), volume, 0.9, 1.12);
+    this.playClip(this.pick(STEP_CLIPS[mat] ?? STEP_CLIPS.stone), volume, 0.94, 1.09, mat === 'water' ? 0.44 : 0.37);
   }
 
-  public playHit(mat: SoundMaterial) {
-    this.playClip(this.pick(HIT_CLIPS[mat] ?? HIT_CLIPS.stone), 0.38, 0.88, 1.08);
+  public playHit(mat: SoundMaterial, point?: SoundPoint) {
+    this.playClip(this.pick(HIT_CLIPS[mat] ?? HIT_CLIPS.stone), 0.32, 0.92, 1.09, 0.25, point);
   }
 
-  public playBreak(mat: SoundMaterial) {
-    this.playClip(this.pick(BREAK_CLIPS[mat] ?? BREAK_CLIPS.stone), 0.58, 0.92, 1.06);
+  public playBreak(mat: SoundMaterial, point?: SoundPoint) {
+    this.playClip(this.pick(BREAK_CLIPS[mat] ?? BREAK_CLIPS.stone), 0.61, 0.88, 1.04, 0.56, point);
   }
 
-  public playPlace(mat: SoundMaterial) {
-    this.playClip(this.pick(PLACE_CLIPS[mat] ?? PLACE_CLIPS.stone), 0.5, 0.92, 1.08);
+  public playPlace(mat: SoundMaterial, point?: SoundPoint) {
+    this.playClip(this.pick(PLACE_CLIPS[mat] ?? PLACE_CLIPS.stone), 0.46, 0.94, 1.1, 0.32, point);
   }
 
   public playSplash() {
-    this.playClip(this.pick(STEP_CLIPS.water), 0.48, 0.85, 1.15);
+    this.playClip(this.pick(STEP_CLIPS.water), 0.54, 0.91, 1.07, 0.95);
   }
 
   public playDamage() {
-    this.playClip('player_damage.ogg', 0.55, 0.94, 1.06);
+    this.playClip('player_damage.ogg', 0.55, 0.94, 1.06, 0.5);
   }
 }
 

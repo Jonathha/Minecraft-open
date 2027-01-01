@@ -1,4 +1,5 @@
 import React from 'react';
+import './openworld/owGamePanels.css';
 import type { OpenWorldOverlayProps } from './openworld/owOverlayTypes';
 import { OWMobileLookZone } from './openworld/OWMobileLookZone';
 import { OWTopHud } from './openworld/OWTopHud';
@@ -21,6 +22,12 @@ export const OpenWorldOverlay: React.FC<OpenWorldOverlayProps> = ({
   onSetMode,
   onSetTime,
   onSetRenderDistance,
+  cloudQuality,
+  onSetCloudQuality,
+  mouseSensitivity,
+  onSetMouseSensitivity,
+  effectVolume,
+  onSetEffectVolume,
   onSave,
   onTeleportSpawn,
   onExitToMenu,
@@ -54,6 +61,7 @@ export const OpenWorldOverlay: React.FC<OpenWorldOverlayProps> = ({
       snapshot={snapshot}
       debugOpen={debugOpen}
       pauseOpen={pauseOpen}
+      inventoryOpen={inventoryOpen}
       onToggleInventory={onToggleInventory}
       onTogglePause={onTogglePause}
     />
@@ -65,7 +73,7 @@ export const OpenWorldOverlay: React.FC<OpenWorldOverlayProps> = ({
       </div>
     )}
 
-    <OWHotbar snapshot={snapshot} onSelectSlot={onSelectSlot} />
+    {!inventoryOpen && !pauseOpen && <OWHotbar snapshot={snapshot} onSelectSlot={onSelectSlot} />}
 
     {isMobile && !inventoryOpen && !pauseOpen && (
       <OWMobileControls
@@ -84,17 +92,24 @@ export const OpenWorldOverlay: React.FC<OpenWorldOverlayProps> = ({
         snapshot={snapshot}
         onCloseInventory={onCloseInventory}
         onPickItem={onPickItem}
+        onSelectSlot={onSelectSlot}
         onCraft={onCraft}
       />
     )}
 
-    {pauseOpen && (
+    {pauseOpen && !inventoryOpen && (
       <OWPauseModal
         snapshot={snapshot}
         onTogglePause={onTogglePause}
         onSetMode={onSetMode}
         onSetTime={onSetTime}
         onSetRenderDistance={onSetRenderDistance}
+        cloudQuality={cloudQuality}
+        onSetCloudQuality={onSetCloudQuality}
+        mouseSensitivity={mouseSensitivity}
+        onSetMouseSensitivity={onSetMouseSensitivity}
+        effectVolume={effectVolume}
+        onSetEffectVolume={onSetEffectVolume}
         onSave={onSave}
         onTeleportSpawn={onTeleportSpawn}
         onExitToMenu={onExitToMenu}
