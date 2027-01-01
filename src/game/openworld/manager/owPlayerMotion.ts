@@ -1,0 +1,103 @@
+/**
+ * Player Movement, Water Current Push, Buoyancy & Collision Sweep Orchestrator
+ */
+
+import * as THREE from 'three';
+import { isLiquidOW } from '../blocks';
+import { OpenWorldChunks } from '../chunkEngine';
+import { openWorldAudio } from '../openWorldAudio';
+import { checkAABBOverlap, depenetratePlayer } from './owCollision';
+import { sweepPlayerX, sweepPlayerZ } from './owHorizontalSweep';
+import { sweepPlayerY } from './owVerticalSweep';
+import { stepFootstepsAndCamera, stepPlayerVitals } from './owPlayerVitals';
+import { createDefaultPlayerState, type PlayerMotionState } from './owPlayerState';
+import { OWKeys } from './owTypes';
+
+export { createDefaultPlayerState, type PlayerMotionState };
+
+const _forward = new THREE.Vector3();
+const _right = new THREE.Vector3();
+const _wish = new THREE.Vector3();
+
+export function stepPlayerPhysics(
+  state: PlayerMotionState,
+  keys: OWKeys,
+  mobileMove: { x: number; y: number },
+  mobileSneak: boolean,
+  chunks: OpenWorldChunks,
+  camera: THREE.PerspectiveCamera,
+  isSurvival: boolean,
+  dt: number,
+  onDamage: (dmg: number) => void,
+  onRescue: () => void
+) {
+  const r = 0.28, h = 1.72;
+  state.isSneaking = keys.sneak || mobileSneak;
+  const feet = chunks.getBlockAtWorld(state.position.x, state.position.y + 0.2, state.position.z);
+  const body = chunks.getBlockAtWorld(state.position.x, state.position.y + 0.9, state.position.z);
+  const head = chunks.getBlockAtWorld(state.position.x, state.position.y + state.eyeOffset, state.position.z);
+  state.inWater = isLiquidOW(feet) || isLiquidOW(body) || isLiquidOW(head);
+  state.underwater = isLiquidOW(head);
+  if (state.inWater && !state.wasInWater) openWorldAudio.playSplash();
+  state.wasInWater = state.inWater;
+
+  let moveZ = (keys.forward ? 1 : 0) - (keys.backward ? 1 : 0);
+  let moveX = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
+  if (mobileMove.x !== 0 || mobileMove.y !== 0) { moveX = mobileMove.x; moveZ = -mobileMove.y; }
+
+  const moving = moveX * moveX + moveZ * moveZ > 0.001;
+  state.isMoving = moving;
+  if (!moving) state.isSprinting = false;
+
+  _forward.set(-Math.sin(state.yaw), 0, -Math.cos(state.yaw));
+  _right.set(Math.cos(state.yaw), 0, -Math.sin(state.yaw));
+  _wish.set(0, 0, 0).addScaledVector(_forward, moveZ).addScaledVector(_right, moveX);
+  if (_wish.lengthSq() > 0.001) _wish.normalize();
+
+  const sprinting = state.isSprinting && !state.isSneaking && !state.inWater && moveZ > 0;
+  const baseSpeed = state.isFlying ? 11.2 : state.inWater ? 3.4 : state.isSneaking ? 1.9 : sprinting ? 6.2 : 4.6;
+  const alpha = 1 - Math.exp(-dt * (state.isGrounded || state.isFlying || state.inWater ? 15 : 4.5));
+  state.velocity.x += (_wish.x * baseSpeed - state.velocity.x) * alpha;
+  state.velocity.z += (_wish.z * baseSpeed - state.velocity.z) * alpha;
+
+  if (state.inWater && !state.isFlying) {
+    const flow = chunks.getWaterFlowVector(Math.floor(state.position.x + 0.5), Math.floor(state.position.y + 0.9), Math.floor(state.position.z + 0.5));
+    if (flow.strength > 0.01) {
+      state.velocity.x += flow.x * 12.0 * flow.strength * dt;
+      state.velocity.z += flow.z * 12.0 * flow.strength * dt;
+    }
+  }
+  if (isSurvival) stepPlayerVitals(state, chunks, dt, onDamage);
+
+  if (state.isFlying) {
+    const vy = keys.jump ? 9.0 : state.isSneaking ? -9.0 : 0;
+    state.velocity.y += (vy - state.velocity.y) * (1 - Math.exp(-dt * 12));
+  } else if (state.inWater) {
+    state.velocity.y -= 7.2 * dt;
+    if (keys.jump) {
+      const px = state.position.x + _wish.x * 0.55, pz = state.position.z + _wish.z * 0.55;
+      const bank = moving && checkAABBOverlap(chunks, px, state.position.y + 0.1, pz, r, 0.8) && !checkAABBOverlap(chunks, px, state.position.y + 1.15, pz, r, 1.0);
+      state.velocity.y = bank ? 6.2 : 4.1;
+    } else if (state.isSneaking) state.velocity.y = -3.4;
+    state.velocity.y = Math.max(-5.2, Math.min(6.4, state.velocity.y));
+  } else {
+    state.velocity.y -= 28.0 * dt;
+    if (keys.jump && state.isGrounded) { state.velocity.y = 8.6; state.isGrounded = false; }
+    state.velocity.y = Math.max(-36, state.velocity.y);
+  }
+
+  const prevX = state.position.x, prevZ = state.position.z;
+  const guardEdge = state.isSneaking && state.isGrounded && !state.isFlying && !state.inWater;
+  sweepPlayerX(chunks, state.position, state.velocity, dt, r, h, guardEdge);
+  sweepPlayerZ(chunks, state.position, state.velocity, dt, r, h, guardEdge);
+  const vRes = sweepPlayerY(chunks, state.position, state.velocity, dt, r, h, state.wasGrounded, state.inWater, state.isFlying, isSurvival, state.highestAirY);
+  state.isGrounded = vRes.grounded;
+  if (vRes.fallDamage > 0) onDamage(vRes.fallDamage);
+  depenetratePlayer(chunks, state.position, r, h);
+
+  if (state.isGrounded || state.inWater || state.isFlying) state.highestAirY = state.position.y;
+  else state.highestAirY = Math.max(state.highestAirY, state.position.y);
+  state.wasGrounded = state.isGrounded;
+  if (state.position.y < -12) onRescue();
+  stepFootstepsAndCamera(state, chunks, camera, moving, sprinting, Math.hypot(state.position.x - prevX, state.position.z - prevZ), dt);
+}
