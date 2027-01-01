@@ -2,6 +2,8 @@
  * Open World Day/Night Sky, Sun, Moon, Stars, Clouds & Lighting Rig
  */
 
+import { LocalWeather } from './owWeather';
+import type { OpenWorldChunks } from '../chunkEngine';
 import * as THREE from 'three';
 import { AtmosphereParts, buildAtmosphereParts } from './owAtmosphereBuilders';
 import { OW_CLOUD_HEIGHT, OW_CLOUD_SPAN } from './owCloudMesh';
@@ -21,12 +23,14 @@ const _cloudNight = new THREE.Color(0x415275);
 const _cloudSunset = new THREE.Color(0xffc8a5);
 
 export class AtmosphereRig {
+  private weather: LocalWeather;
   private parts: AtmosphereParts;
   private cloudMode: CloudMode = 'fancy';
   private startedAt = performance.now();
 
   constructor(worldGroup: THREE.Group, scene: THREE.Scene) {
     this.parts = buildAtmosphereParts(worldGroup, _skyDayZenith, _skyDayHorizon);
+    this.weather = new LocalWeather(worldGroup);
     scene.fog = new THREE.FogExp2(0xa6d2f8, 0.0115);
     scene.background = new THREE.Color(0xa6d2f8);
   }
@@ -42,7 +46,12 @@ export class AtmosphereRig {
     c.group.visible = mode !== 'off';
   }
 
+  public updateWeather(world: OpenWorldChunks, pos: THREE.Vector3, dt: number, clock: number, temperature: number, submerged: boolean, torch = false) {
+    this.weather.update(world, this.parts, pos, dt, clock, temperature, submerged, torch);
+  }
+
   public dispose() {
+    this.weather.dispose();
     const p = this.parts;
     for (const object of [p.skyDome, p.sunMesh, p.moonMesh, p.starPoints]) {
       object.geometry.dispose();

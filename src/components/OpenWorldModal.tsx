@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   Check,
   Copy,
+  Download,
   Globe,
   Mountain,
   Play,
@@ -15,14 +16,18 @@ import { PRESET_SEEDS, type OpenWorldConfig } from '../game/openworld/seedRng';
 import {
   SavedOpenWorld,
   deleteWorldFromDB,
+  downloadWorld,
+  importWorld,
   listSavedWorlds,
 } from '../game/openworld/worldStorage';
 import { sounds } from '../game/audio/soundManager';
 
 interface OpenWorldModalProps {
+  standalone?: boolean;
   isOpen: boolean;
   onClose: () => void;
   onCreateWorld: (opts: {
+    room?: string;
     name: string;
     seedInput: string;
     mode: 'survival' | 'creative';
@@ -33,6 +38,7 @@ interface OpenWorldModalProps {
 }
 
 export const OpenWorldModal: React.FC<OpenWorldModalProps> = ({
+  standalone = false,
   isOpen,
   onClose,
   onCreateWorld,
@@ -43,20 +49,24 @@ export const OpenWorldModal: React.FC<OpenWorldModalProps> = ({
   const [seedInput, setSeedInput] = useState('');
   const [mode, setMode] = useState<'survival' | 'creative'>('survival');
   const [worldType, setWorldType] = useState<OpenWorldConfig['worldType']>('normal');
-  const [renderDistance, setRenderDistance] = useState(5);
+  const [renderDistance, setRenderDistance] = useState(standalone || (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0) ? 3 : 5);
   const [savedWorlds, setSavedWorlds] = useState<SavedOpenWorld[]>([]);
+  const [room, setRoom] = useState('');
+  const [importError, setImportError] = useState('');
   const [loading, setLoading] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || tab !== 'saved') return;
+    let active = true;
     setLoading(true);
     listSavedWorlds()
       .then((list) => {
-        setSavedWorlds(list);
+        if (active) setSavedWorlds(list);
       })
-      .finally(() => setLoading(false));
-  }, [isOpen]);
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [isOpen, tab]);
 
   if (!isOpen) return null;
 
@@ -70,9 +80,10 @@ export const OpenWorldModal: React.FC<OpenWorldModalProps> = ({
     sounds.playClick();
     onCreateWorld({
       name: name.trim() || 'Meu Mundo',
-      seedInput: seedInput.trim(),
+      room: mode === 'creative' && room ? room : undefined,
+      seedInput: mode === 'creative' && room ? 'sala-' + room : seedInput.trim(),
       mode,
-      worldType,
+      worldType: mode === 'creative' && room ? 'normal' : worldType,
       renderDistance,
     });
   };
@@ -92,9 +103,9 @@ export const OpenWorldModal: React.FC<OpenWorldModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 font-sans"
+      className={standalone ? 'world-start' : 'fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 font-sans'}
       onClick={(e) => {
-        if (e.target === e.currentTarget) {
+        if (!standalone && e.target === e.currentTarget) {
           sounds.playClick();
           onClose();
         }
@@ -109,7 +120,7 @@ export const OpenWorldModal: React.FC<OpenWorldModalProps> = ({
               Mundo Aberto
             </h2>
           </div>
-          <button
+          {!standalone && <button
             type="button"
             onClick={() => {
               sounds.playClick();
@@ -119,7 +130,7 @@ export const OpenWorldModal: React.FC<OpenWorldModalProps> = ({
             className="w-9 h-9 rounded-lg hover:bg-white/10 flex items-center justify-center text-sky-100/80 hover:text-white cursor-pointer"
           >
             <X className="w-5 h-5" />
-          </button>
+          </button>}
         </div>
 
         {/* Segmented Tabs */}
@@ -152,13 +163,33 @@ export const OpenWorldModal: React.FC<OpenWorldModalProps> = ({
                   : 'text-sky-100/75 hover:text-white'
               }`}
             >
-              Mundos Salvos ({savedWorlds.length})
+              Mundos Salvos{tab === 'saved' && !loading ? ' (' + savedWorlds.length + ')' : ''}
             </button>
           </div>
         </div>
 
         {/* Body */}
         <div className="p-5 overflow-y-auto space-y-4">
+          {tab === 'saved' && (
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <label className="cursor-pointer rounded-md bg-white/10 px-3 py-2 text-white">
+                Importar uma cópia
+                <input type="file" className="sr-only" accept=".json" onChange={async (event) => {
+                  const file = event.target.files?.[0];
+                  event.target.value = '';
+                  if (!file) return;
+                  setImportError('');
+                  try {
+                    const world = await importWorld(file);
+                    setSavedWorlds(prev => [world, ...prev]);
+                  } catch (error) {
+                    setImportError(error instanceof Error && error.message.startsWith('Falha ao salvar') ? error.message : 'Arquivo de mundo inválido ou incompatível.');
+                  }
+                }} />
+              </label>
+              {importError && <span role="alert" className="text-rose-300">{importError}</span>}
+            </div>
+          )}
           {tab === 'create' ? (
             <>
               <div>
@@ -323,14 +354,23 @@ export const OpenWorldModal: React.FC<OpenWorldModalProps> = ({
                 />
               </div>
 
+              {mode === 'creative' && (
+                <label className="block text-xs text-sky-100">
+                  Sala de construção opcional · até 8 pessoas
+                  <input value={room} maxLength={16} placeholder="Código de 6 a 16 letras ou números"
+                    className="w-full p-2 bg-black/30 text-white mt-1 rounded" onChange={e => setRoom(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g,''))} />
+                  {room && <span>O código define a seed e o terreno normal. A sala termina quando todos saem. Cada jogador mantém uma cópia local.</span>}
+                </label>
+              )}
               <button
+                disabled={mode === 'creative' && room.length > 0 && room.length < 6}
                 id="btn-ow-create-start"
                 type="button"
                 onClick={handleCreate}
                 className="w-full min-h-[50px] rounded-lg bg-emerald-400 hover:bg-emerald-300 text-[#05231b] border-b-4 border-b-emerald-700 active:border-b-0 active:translate-y-[3px] font-extrabold text-sm cursor-pointer flex items-center justify-center gap-2 transition-all"
               >
                 <Play className="w-4 h-4 fill-current" />
-                <span>Criar e Entrar no Mundo</span>
+                <span>{room && mode === 'creative' ? 'Entrar na sala' : 'Criar e Entrar no Mundo'}</span>
               </button>
             </>
           ) : loading ? (
@@ -347,7 +387,7 @@ export const OpenWorldModal: React.FC<OpenWorldModalProps> = ({
               {savedWorlds.map((w) => (
                 <div
                   key={w.id}
-                  className="flex items-center justify-between gap-3 p-3 rounded-lg bg-[#081526] border border-white/12"
+                  className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-lg bg-[#081526] border border-white/12"
                 >
                   <div className="min-w-0">
                     <div className="text-sm font-bold text-white truncate">{w.name}</div>
@@ -360,6 +400,15 @@ export const OpenWorldModal: React.FC<OpenWorldModalProps> = ({
                     </div>
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => downloadWorld(w)}
+                      aria-label="Exportar mundo"
+                      title="Exportar mundo"
+                      className="w-9 h-9 rounded-md bg-white/8 hover:bg-white/16 flex items-center justify-center text-sky-100 cursor-pointer"
+                    >
+                      <Download className="w-4 h-4" />
+                    </button>
                     <button
                       type="button"
                       onClick={() => handleCopySeed(w.id, w.seedInput)}

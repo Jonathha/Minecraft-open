@@ -23,7 +23,7 @@ import {
   waterSurfaceHeight,
   type LayerBuffers,
 } from './chunk/chunkBuffers';
-import { fillTerrainColumns } from './chunk/chunkTerrainGen';
+import { fillTerrainColumns, populateRegion } from './chunk/chunkTerrainGen';
 import { populateVegetation } from './chunk/chunkVegetationGen';
 import { FACE_DIRS, pushCubeFace } from './chunk/chunkFaceEmitter';
 import { emitCrossFlora, emitWaterBlock } from './chunk/chunkWaterMesh';
@@ -54,7 +54,8 @@ export function generateChunkPayload(
   const biomes: BiomeDef[] = new Array(CHUNK_SIZE * CHUNK_SIZE);
 
   fillTerrainColumns(sampler, cx, cz, blocks, grassTint, foliageTint, heights, biomes);
-  populateVegetation(sampler, cx, cz, blocks, heights, biomes);
+  if (sampler.region !== 'geode') populateVegetation(sampler, cx, cz, blocks, heights, biomes);
+  populateRegion(sampler, cx, cz, blocks, heights);
 
   if (chunkDeltas && chunkDeltas.length > 0) {
     for (let i = 0; i < chunkDeltas.length; i++) {

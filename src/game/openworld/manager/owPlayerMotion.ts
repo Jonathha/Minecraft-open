@@ -3,7 +3,7 @@
  */
 
 import * as THREE from 'three';
-import { isLiquidOW } from '../blocks';
+import { isLiquidOW, OWBlock } from '../blocks';
 import { OpenWorldChunks } from '../chunkEngine';
 import { openWorldAudio } from '../openWorldAudio';
 import { checkAABBOverlap, depenetratePlayer } from './owCollision';
@@ -29,7 +29,8 @@ export function stepPlayerPhysics(
   isSurvival: boolean,
   dt: number,
   onDamage: (dmg: number) => void,
-  onRescue: () => void
+  onRescue: () => void,
+  held?: string
 ) {
   const r = 0.28, h = 1.72;
   state.isSneaking = keys.sneak || mobileSneak;
@@ -57,7 +58,26 @@ export function stepPlayerPhysics(
   else if (!moving) _wish.set(0, 0, 0);
 
   const sprinting = state.isSprinting && !state.isSneaking && !state.inWater && moveZ > 0;
-  const baseSpeed = state.isFlying ? 11.2 : state.inWater ? 3.4 : state.isSneaking ? 1.9 : sprinting ? 6.2 : 4.6;
+  const pos = state.position;
+  const riding = !state.isFlying && !state.isSneaking;
+  const boating = riding && held === 'ow_boat' && (state.inWater || isLiquidOW(chunks.getBlockAtWorld(pos.x, pos.y - .15, pos.z)));
+  const cart = riding && held === 'ow_cart' && state.isGrounded && chunks.getBlockAtWorld(pos.x, pos.y - .1, pos.z) === OWBlock.RAIL;
+  if (cart) {
+    const x = Math.round(pos.x), y = Math.round(pos.y - .1), z = Math.round(pos.z);
+    const alongX = Math.abs(_wish.x) > .05 && chunks.getBlock(x + Math.sign(_wish.x), y, z) === OWBlock.RAIL;
+    const alongZ = Math.abs(_wish.z) > .05 && chunks.getBlock(x, y, z + Math.sign(_wish.z)) === OWBlock.RAIL;
+    if (alongX && (!alongZ || Math.abs(_wish.x) > Math.abs(_wish.z))) {
+      _wish.set(Math.sign(_wish.x), 0, z - pos.z);
+      state.velocity.z = (z - pos.z) * 12;
+    } else if (alongZ) {
+      _wish.set(x - pos.x, 0, Math.sign(_wish.z));
+      state.velocity.x = (x - pos.x) * 12;
+    } else {
+      _wish.set(0, 0, 0);
+      state.velocity.x = state.velocity.z = 0;
+    }
+  }
+  const baseSpeed = state.isFlying ? 11.2 : cart ? 12 : boating ? 8 : state.inWater ? 3.4 : state.isSneaking ? 1.9 : sprinting ? 6.2 : 4.6;
   const alpha = 1 - Math.exp(-dt * (state.isGrounded || state.isFlying || state.inWater ? 15 : 4.5));
   state.velocity.x += (_wish.x * baseSpeed - state.velocity.x) * alpha;
   state.velocity.z += (_wish.z * baseSpeed - state.velocity.z) * alpha;
@@ -75,6 +95,9 @@ export function stepPlayerPhysics(
   if (state.isFlying) {
     const vy = keys.jump ? 9.0 : state.isSneaking ? -9.0 : 0;
     state.velocity.y += (vy - state.velocity.y) * (1 - Math.exp(-dt * 12));
+  } else if (boating && !keys.jump) {
+    const surface = Math.round(pos.y + (isLiquidOW(feet) ? .2 : -.15)) + .5;
+    state.velocity.y = state.underwater || isLiquidOW(body) ? 4 : Math.min(4, (surface - pos.y - .08) * 10);
   } else if (state.inWater) {
     state.velocity.y -= 7.2 * dt;
     if (keys.jump) {
@@ -104,9 +127,10 @@ export function stepPlayerPhysics(
   if (vRes.fallDamage > 0) onDamage(vRes.fallDamage);
   depenetratePlayer(chunks, state.position, r, h);
 
-  if (state.isGrounded || state.inWater || state.isFlying) state.highestAirY = state.position.y;
+  if (state.isGrounded || state.inWater || state.isFlying || boating) state.highestAirY = state.position.y;
   else state.highestAirY = Math.max(state.highestAirY, state.position.y);
   state.wasGrounded = state.isGrounded;
   if (state.position.y < -12) onRescue();
-  stepFootstepsAndCamera(state, chunks, camera, moving, sprinting, Math.hypot(state.position.x - prevX, state.position.z - prevZ), dt);
+  stepFootstepsAndCamera(state, chunks, camera, moving && !cart && !boating, sprinting, Math.hypot(state.position.x - prevX, state.position.z - prevZ), dt);
+  return boating ? 'boat' : cart ? 'cart' : undefined;
 }

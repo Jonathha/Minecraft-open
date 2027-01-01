@@ -225,7 +225,8 @@ export class WorldSampler {
   public readonly caveSpaghettiB: SeededNoise;
   public readonly oreNoise: SeededNoise;
 
-  constructor(seed: bigint, worldType: OpenWorldConfig['worldType'] = 'normal') {
+  constructor(seed: bigint, worldType: OpenWorldConfig['worldType'] = 'normal', public readonly generationVersion: 1 | 2 | 3 = 3,
+    public readonly region: NonNullable<OpenWorldConfig['region']> = 'home') {
     this.seed = seed;
     this.worldType = worldType;
     this.contNoise = new SeededNoise(seed, 101);
@@ -355,11 +356,13 @@ export class WorldSampler {
     if (surfaceY < SEA_LEVEL - 1 && wy > surfaceY - 4) return false;
 
     const cheese = this.caveCheeseNoise.sample3D(wx * 0.048, wy * 0.068, wz * 0.048);
-    if (cheese > 0.56) return true;
+    // Broader chambers deep underground, fading back into the original roof.
+    const depth = this.generationVersion >= 2 ? Math.min(1, Math.max(0, (surfaceY - wy - 5) / 10)) : 0;
+    if (cheese > 0.56 - 0.14 * depth) return true;
 
     const sA = this.caveSpaghettiA.sample3D(wx * 0.065, wy * 0.08, wz * 0.065);
     const sB = this.caveSpaghettiB.sample3D(wx * 0.065, wy * 0.08, wz * 0.065);
-    if (sA * sA + sB * sB < 0.0085 && wy < surfaceY - 2) {
+    if (sA * sA + sB * sB < 0.0085 + 0.006 * depth && wy < surfaceY - 2) {
       return true;
     }
     return false;

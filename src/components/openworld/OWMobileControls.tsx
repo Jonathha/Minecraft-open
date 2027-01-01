@@ -1,6 +1,7 @@
 import React from 'react';
 
 interface OWMobileControlsProps {
+  action: string;
   onMobileMove: (x: number, y: number) => void;
   onMobileJump: (active: boolean) => void;
   onMobileSneak: (active: boolean) => void;
@@ -11,6 +12,7 @@ interface OWMobileControlsProps {
 }
 
 export const OWMobileControls: React.FC<OWMobileControlsProps> = ({
+  action,
   onMobileMove,
   onMobileJump,
   onMobileSneak,
@@ -81,7 +83,7 @@ export const OWMobileControls: React.FC<OWMobileControlsProps> = ({
         onTouchEnd={onMobilePlaceEnd}
         className="h-11 px-3 rounded bg-emerald-900/75 border border-emerald-300/40 text-white text-xs font-bold"
       >
-        Colocar
+        {action}
       </button>
       <button
         type="button"

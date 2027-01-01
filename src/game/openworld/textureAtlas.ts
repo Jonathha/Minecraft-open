@@ -104,11 +104,15 @@ export function getOpenWorldAtlas(): OpenWorldAtlasBundle {
 
   const ready = Promise.all(
     TILE_FILES.map(async (file, i) => {
-      const img = await loadImage(`/textures/openworld/blocks/${file}`);
+      const img = await loadImage(file.startsWith('/') ? file : `/textures/openworld/blocks/${file}`);
       if (!img) return;
       const col = i % ATLAS_GRID;
       const row = Math.floor(i / ATLAS_GRID);
       ctx.clearRect(col * TILE_PX, row * TILE_PX, TILE_PX, TILE_PX);
+      if (file === '/textures/blocks/rail.png') {
+        ctx.fillStyle = '#60554b';
+        ctx.fillRect(col * TILE_PX, row * TILE_PX, TILE_PX, TILE_PX);
+      }
       if (file === 'water_still.png') {
         waterStripImg = img;
         ctx.drawImage(img, 0, 0, 16, 16, col * TILE_PX, row * TILE_PX, TILE_PX, TILE_PX);

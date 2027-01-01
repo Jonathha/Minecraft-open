@@ -100,6 +100,12 @@ export function stepStreamingQueues(ctx: StreamingContext, ccx: number, ccz: num
         group, opaqueMesh: null, cutoutMesh: null, waterMesh: null, dirty: false,
       };
       applyMeshBuffers(chunk, msg.mesh, ctx.atlas);
+      if (msg.editRevision !== ctx.bridge.editRevision) {
+        for (const [idx,packed] of ctx.deltaStore.getForChunk(msg.cx,msg.cz) ?? []) {
+          chunk.blocks[idx] = packed & 255;
+          chunk.waterLevel[idx] = packed >> 8;
+        }
+      }
       ctx.chunks.set(k, chunk);
 
       markNeighborsDirty(ctx, msg.cx, msg.cz);

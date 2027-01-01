@@ -107,9 +107,11 @@ export class GameEngine {
   private fullEnvRenderTarget: THREE.WebGLRenderTarget | null = null;
   private fullEnvTexture: THREE.Texture | null = null;
 
+  private lightweight = this.isTouchDevice && typeof window !== 'undefined' && /^\/jogar\/?$/.test(window.location.pathname);
+
   constructor(canvas: HTMLCanvasElement) {
     this.canvasEl = canvas;
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !this.lightweight, powerPreference: this.lightweight ? 'default' : 'high-performance' });
     this.renderer.setSize(window.innerWidth, window.innerHeight, false);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.shadowMap.type = this.isTouchDevice ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
@@ -236,6 +238,7 @@ export class GameEngine {
 
   private computeTargetPixelRatio(quality: RenderQuality): number {
     const dpr = window.devicePixelRatio || 1;
+    if (this.lightweight) return Math.min(dpr, 1.25);
     if (quality === 'high') {
       const baseMax = Math.min(dpr, this.isTouchDevice ? 1.75 : 2);
       return Math.max(1, Math.min(baseMax, baseMax * this.fullResolutionScale));
@@ -369,6 +372,7 @@ export class GameEngine {
     startEngineMatch(this, `solo_${Date.now()}`, 'red', 'Horda Solo', 'classic');
   }
   public startOpenWorld(options: {
+    room?: string;
     saved?: SavedOpenWorld;
     name?: string;
     seedInput?: string;

@@ -8,6 +8,14 @@ import { OWMobileControls } from './openworld/OWMobileControls';
 import { OWInventoryModal } from './openworld/OWInventoryModal';
 import { OWPauseModal } from './openworld/OWPauseModal';
 
+function actionLabel(snapshot: OpenWorldOverlayProps['snapshot']) {
+  const item = snapshot.hotbar[snapshot.selectedSlot];
+  if (!item) return 'Usar';
+  if (item.id === 'ow_rod') return 'Pescar';
+  if (item.id === 'ow_elixir') return 'Beber';
+  return item.kind === 'food' ? 'Comer' : 'Colocar';
+}
+
 export const OpenWorldOverlay: React.FC<OpenWorldOverlayProps> = ({
   snapshot,
   debugOpen,
@@ -17,6 +25,9 @@ export const OpenWorldOverlay: React.FC<OpenWorldOverlayProps> = ({
   onSelectSlot,
   onCloseInventory,
   onPickItem,
+  onMoveItem,
+  onEnchant,
+  onRepair,
   onCraft,
   onTogglePause,
   onSetMode,
@@ -29,6 +40,8 @@ export const OpenWorldOverlay: React.FC<OpenWorldOverlayProps> = ({
   effectVolume,
   onSetEffectVolume,
   onSave,
+  onRespawn,
+  onTravel,
   onTeleportSpawn,
   onExitToMenu,
   onMobileMove,
@@ -40,7 +53,19 @@ export const OpenWorldOverlay: React.FC<OpenWorldOverlayProps> = ({
   onMobilePlaceEnd,
   onMobileLook,
   onToggleInventory,
-}) => (
+}) => snapshot.health === 0 ? (
+  <div className="fixed inset-0 z-40 grid place-items-center bg-red-950/65 p-4 text-center text-white">
+    <section role="dialog" aria-modal="true" aria-labelledby="ow-death" className="ow-game-panel p-5 w-full max-w-sm">
+      <h2 id="ow-death" className="ow-game-title text-2xl font-bold">Você morreu</h2>
+      <p className="mt-2 font-mono text-sm">X {Math.floor(snapshot.x)} · Y {Math.floor(snapshot.y)} · Z {Math.floor(snapshot.z)}</p>
+      <p className="mt-2 mb-4 text-sm">Volte a esse local para recuperar os itens que carregava.</p>
+      <div className="grid grid-cols-2 gap-2">
+        <button type="button" className="ow-game-button ow-game-primary py-2" onClick={onRespawn}>Renascer</button>
+        <button type="button" className="ow-game-button py-2" onClick={onExitToMenu}>Salvar e sair</button>
+      </div>
+    </section>
+  </div>
+) : (
   <div className="fixed inset-0 z-30 pointer-events-none select-none font-sans">
     {isMobile && !inventoryOpen && !pauseOpen && (
       <OWMobileLookZone onMobileLook={onMobileLook} />
@@ -77,6 +102,7 @@ export const OpenWorldOverlay: React.FC<OpenWorldOverlayProps> = ({
 
     {isMobile && !inventoryOpen && !pauseOpen && (
       <OWMobileControls
+        action={actionLabel(snapshot)}
         onMobileMove={onMobileMove}
         onMobileJump={onMobileJump}
         onMobileSneak={onMobileSneak}
@@ -93,6 +119,9 @@ export const OpenWorldOverlay: React.FC<OpenWorldOverlayProps> = ({
         onCloseInventory={onCloseInventory}
         onPickItem={onPickItem}
         onSelectSlot={onSelectSlot}
+        onMoveItem={onMoveItem}
+        onEnchant={onEnchant}
+        onRepair={onRepair}
         onCraft={onCraft}
       />
     )}
@@ -111,6 +140,7 @@ export const OpenWorldOverlay: React.FC<OpenWorldOverlayProps> = ({
         effectVolume={effectVolume}
         onSetEffectVolume={onSetEffectVolume}
         onSave={onSave}
+        onTravel={onTravel}
         onTeleportSpawn={onTeleportSpawn}
         onExitToMenu={onExitToMenu}
       />

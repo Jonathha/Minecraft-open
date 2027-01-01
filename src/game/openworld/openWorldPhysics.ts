@@ -20,6 +20,8 @@ import {
   isWaterBreakableOW,
   needsSupportOW,
 } from './blocks';
+import type { LostItems } from './worldStorage';
+import type { OWSlotItem } from './blocks';
 import { WORLD_HEIGHT } from './biomes';
 import { OpenWorldChunks } from './chunkEngine';
 import { OpenWorldAtlasBundle, getFaceTile, getTileUV, isTileBiomeTinted } from './textureAtlas';
@@ -128,7 +130,38 @@ export class OpenWorldPhysics {
     this.atlas = atlas;
   }
 
+  private bags = new Map<LostItems, THREE.Mesh>();
+
+  public addBag(bag: LostItems) {
+    if (!this.atlas || !bag.items.length) return;
+    const mesh = new THREE.Mesh(this.getGeo(OWBlock.WORKBENCH, false), this.atlas.opaqueMaterial);
+    mesh.position.set(bag.x, bag.y + 0.35, bag.z);
+    mesh.scale.setScalar(1.7);
+    this.group.add(mesh);
+    this.bags.set(bag, mesh);
+  }
+
+  public savedBags() { return Array.from(this.bags.keys()); }
+
+  public collectBags(position: THREE.Vector3, slots: (OWSlotItem | null)[]) {
+    let collected = false;
+    for (const [bag, mesh] of this.bags) {
+      if (position.distanceToSquared(mesh.position) > 2.25) continue;
+      while (bag.items.length) {
+        const index = slots.indexOf(null);
+        if (index < 0) return collected;
+        slots[index] = bag.items.shift()!;
+        collected = true;
+      }
+      this.group.remove(mesh);
+      this.bags.delete(bag);
+    }
+    return collected;
+  }
+
   public clear() {
+    for (const mesh of this.bags.values()) this.group.remove(mesh);
+    this.bags.clear();
     this.waterQueue.clear();
     this.waterTickTimer = 0;
     for (const f of this.fallingBlocks) this.group.remove(f.mesh);
@@ -458,6 +491,11 @@ export class OpenWorldPhysics {
       if (!chunks.isChunkLoadedAtWorld(bx, bz)) continue;
       const b = chunks.getBlock(bx, by, bz);
       if (!isLiquidOW(b)) continue;
+      for (const [dx,dy,dz] of [[1,0,0],[-1,0,0],[0,0,1],[0,0,-1],[0,1,0],[0,-1,0]]) {
+        if (chunks.getBlock(bx+dx,by+dy,bz+dz) === OWBlock.MAGMA) {
+          chunks.setBlock(bx+dx,by+dy,bz+dz,OWBlock.OBSIDIAN,true,0,false);
+        }
+      }
 
       let lvl = chunks.getWaterLevel(bx, by, bz);
 

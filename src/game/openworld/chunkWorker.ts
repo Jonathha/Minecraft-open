@@ -25,7 +25,7 @@ interface CachedChunk {
 }
 
 type WorkerRequest =
-  | { type: 'init'; seedString: string; worldType: OpenWorldConfig['worldType'] }
+  | { type: 'init'; seedString: string; worldType: OpenWorldConfig['worldType']; generationVersion: 1 | 2 | 3; region: OpenWorldConfig['region'] }
   | { type: 'generate'; cx: number; cz: number; deltas?: Array<[number, number]>; editRevision: number }
   | { type: 'setBlock'; cx: number; cz: number; lx: number; y: number; lz: number; block: number; waterLevel: number }
   | { type: 'unload'; cx: number; cz: number }
@@ -74,7 +74,7 @@ function getNeighborSampler(cx: number, cz: number, self: CachedChunk) {
 self.onmessage = (ev: MessageEvent<WorkerRequest>) => {
   const msg = ev.data;
   if (msg.type === 'init') {
-    sampler = new WorldSampler(BigInt(msg.seedString), msg.worldType);
+    sampler = new WorldSampler(BigInt(msg.seedString), msg.worldType, msg.generationVersion, msg.region);
     cache.clear();
     return;
   }

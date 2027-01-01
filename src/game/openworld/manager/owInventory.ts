@@ -10,7 +10,7 @@ export function giveBlockToHotbar(hotbar: (OWSlotItem | null)[], blockId: OWBloc
   // Validate capacity before modifying any stack. A partial pickup would lose
   // blocks because callers only receive a success/failure, not a remainder.
   let capacity = 0;
-  for (let i = 0; i < 9; i++) {
+  for (let i = 0; i < hotbar.length; i++) {
     const s = hotbar[i];
     if (!s) capacity += 64;
     else if (s.kind === 'block' && s.blockId === blockId) capacity += Math.max(0, 64 - s.count);
@@ -18,7 +18,7 @@ export function giveBlockToHotbar(hotbar: (OWSlotItem | null)[], blockId: OWBloc
   if (capacity < count) return false;
 
   let remaining = count;
-  for (let i = 0; i < 9 && remaining > 0; i++) {
+  for (let i = 0; i < hotbar.length && remaining > 0; i++) {
     const s = hotbar[i];
     if (s && s.kind === 'block' && s.blockId === blockId && s.count < 64) {
       const add = Math.min(64 - s.count, remaining);
@@ -26,7 +26,7 @@ export function giveBlockToHotbar(hotbar: (OWSlotItem | null)[], blockId: OWBloc
       remaining -= add;
     }
   }
-  for (let i = 0; i < 9 && remaining > 0; i++) {
+  for (let i = 0; i < hotbar.length && remaining > 0; i++) {
     if (!hotbar[i]) {
       const add = Math.min(64, remaining);
       hotbar[i] = createBlockSlot(blockId, add);
@@ -36,10 +36,16 @@ export function giveBlockToHotbar(hotbar: (OWSlotItem | null)[], blockId: OWBloc
   return true;
 }
 
-export function countBlockInHotbar(hotbar: (OWSlotItem | null)[], blockId: OWBlock): number {
+function matchesBlock(id: OWBlock | undefined, wanted: OWBlock | 'planks'): boolean {
+  return wanted === 'planks'
+    ? id !== undefined && [OWBlock.OAK_PLANKS, OWBlock.BIRCH_PLANKS, OWBlock.SPRUCE_PLANKS, OWBlock.JUNGLE_PLANKS, OWBlock.CHERRY_PLANKS].includes(id)
+    : id === wanted;
+}
+
+export function countBlockInHotbar(hotbar: (OWSlotItem | null)[], blockId: OWBlock | 'planks'): number {
   let total = 0;
   for (const s of hotbar) {
-    if (s && s.kind === 'block' && s.blockId === blockId) total += s.count;
+    if (s && s.kind === 'block' && matchesBlock(s.blockId, blockId)) total += s.count;
   }
   return total;
 }
@@ -51,13 +57,15 @@ function planCraft(
   mode: 'survival' | 'creative',
   recipe: CraftRecipe
 ): (OWSlotItem | null)[] | null {
-  const next = hotbar.map((s) => s ? { ...s } : null);
+  // Creative mode only displays the nine quick slots.
+  const slots = mode === 'creative' ? hotbar.slice(0, 9) : hotbar;
+  const next = slots.map((s) => s ? { ...s } : null);
   if (mode !== 'creative') {
     for (const inp of recipe.inputs) {
       let need = inp.count;
-      for (let i = 0; i < 9 && need > 0; i++) {
+      for (let i = 0; i < next.length && need > 0; i++) {
         const s = next[i];
-        if (s && s.kind === 'block' && s.blockId === inp.block) {
+        if (s && s.kind === 'block' && matchesBlock(s.blockId, inp.block)) {
           const take = Math.min(need, s.count);
           s.count -= take;
           need -= take;
@@ -66,6 +74,20 @@ function planCraft(
       }
       if (need > 0) return null;
     }
+  }
+  if (typeof recipe.output !== 'number') {
+    const output = recipe.output;
+    if (output.kind === 'food') {
+      const stack = next.find((item) => item?.id === output.id && item.count + output.count <= 64);
+      if (stack) {
+        stack.count += output.count;
+        return next;
+      }
+    }
+    const slot = next.indexOf(null);
+    if (slot < 0) return null;
+    next[slot] = { ...recipe.output };
+    return next;
   }
   return giveBlockToHotbar(next, recipe.output, recipe.outputCount) ? next : null;
 }
@@ -85,7 +107,7 @@ export function executeCraftRecipe(
 ): boolean {
   const next = planCraft(hotbar, mode, recipe);
   if (!next) return false;
-  for (let i = 0; i < 9; i++) hotbar[i] = next[i] ?? null;
-  openWorldAudio.playPlace(OW_BLOCK_META[recipe.output]?.sound ?? 'wood');
+  for (let i = 0; i < next.length; i++) hotbar[i] = next[i] ?? null;
+  openWorldAudio.playPlace(typeof recipe.output === 'number' ? OW_BLOCK_META[recipe.output].sound : 'wood');
   return true;
 }

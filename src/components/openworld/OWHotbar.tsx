@@ -12,10 +12,10 @@ export const OWHotbar: React.FC<OWHotbarProps> = ({ snapshot, onSelectSlot }) =>
     {snapshot.mode === 'survival' && (
       <GameStatusBars
         health={snapshot.health}
-        armorTier={0}
-        xpLevel={0}
-        xpProgress={0}
-        hunger={20}
+        armorTier={Math.min(3, snapshot.equipment?.slice(0, 4).filter(Boolean).length ?? 0)}
+        xpLevel={Math.floor((snapshot.experience ?? 0) / 20)}
+        xpProgress={((snapshot.experience ?? 0) % 20) * 5}
+        hunger={snapshot.hunger ?? 20}
       />
     )}
 

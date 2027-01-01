@@ -133,7 +133,56 @@ class OpenWorldAudio {
     }
   }
 
+  private noise?: AudioBuffer;
+  private rain?: { source: AudioBufferSourceNode; gain: GainNode };
+  public weather(raining: boolean, covered: boolean, thunder: boolean) {
+    const ctx = this.ctx;
+    if (!ctx || !this.master) return;
+    if (!raining) {
+      if (this.rain) {
+        this.rain.gain.gain.setTargetAtTime(0, ctx.currentTime, .09);
+        this.rain.source.stop(ctx.currentTime + .5);
+        this.rain = undefined;
+      }
+      return;
+    }
+    if (!this.noise) {
+      this.noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+      const samples = this.noise.getChannelData(0);
+      for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
+    }
+    const voice = (frequency: number) => {
+      const source = ctx.createBufferSource();
+      source.buffer = this.noise!;
+      source.loop = true;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = frequency;
+      const gain = ctx.createGain();
+      gain.gain.value = 0;
+      source.connect(filter).connect(gain).connect(this.master!);
+      this.voices.add(source);
+      source.onended = () => { this.voices.delete(source); source.disconnect(); filter.disconnect(); gain.disconnect(); };
+      return { source, gain };
+    };
+    if (!this.rain) {
+      this.rain = voice(3600);
+      this.rain.source.start();
+    }
+    this.rain.gain.gain.setTargetAtTime(covered ? .02 : .09, ctx.currentTime, .25);
+    if (thunder) {
+      const rumble = voice(170);
+      const start = ctx.currentTime + .45;
+      rumble.gain.gain.setValueAtTime(0, start);
+      rumble.gain.gain.linearRampToValueAtTime(covered ? .6 : 1.3, start + .08);
+      rumble.gain.gain.exponentialRampToValueAtTime(.001, start + 3);
+      rumble.source.start(start);
+      rumble.source.stop(start + 3);
+    }
+  }
+
   public stop() {
+    this.rain = undefined;
     this.generation++;
     for (const voice of this.voices) { try { voice.stop(); } catch { /* already ended */ } }
     this.voices.clear();

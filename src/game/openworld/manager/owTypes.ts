@@ -9,6 +9,7 @@ import { SavedOpenWorld } from '../worldStorage';
 export interface OpenWorldSnapshot {
   active: boolean;
   worldId: string;
+  region?: OpenWorldConfig['region'];
   worldName: string;
   seedInput: string;
   seedNumeric: string;
@@ -31,6 +32,12 @@ export interface OpenWorldSnapshot {
     t: number;
     h: number;
   };
+  room?: string;
+  chest?: (OWSlotItem | null)[];
+  equipment?: (OWSlotItem | null)[];
+  stations?: number[];
+  hunger?: number;
+  experience?: number;
   health: number;
   maxHealth: number;
   flying: boolean;
@@ -42,6 +49,7 @@ export interface OpenWorldSnapshot {
   timeOfDay: number;
   dayNumber: number;
   hotbar: (OWSlotItem | null)[];
+  backpack?: (OWSlotItem | null)[];
   selectedSlot: number;
   miningActive: boolean;
   hurtFlash: boolean;
@@ -50,6 +58,7 @@ export interface OpenWorldSnapshot {
 }
 
 export interface StartOpenWorldOptions {
+  room?: string;
   saved?: SavedOpenWorld;
   name?: string;
   seedInput?: string;

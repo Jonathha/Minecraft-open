@@ -39,12 +39,10 @@ export interface InteractionDeps {
   selectedSlot: number;
   mode: 'survival' | 'creative';
   position: THREE.Vector3;
-  health: number;
-  maxHealth: number;
   underwater: boolean;
   onGroundOrFlying: boolean;
   hit: OWBlockHit | null;
-  setHealth: (h: number) => void;
+  eat: (nutrition: number) => boolean;
   onHandSwing?: () => void;
   onSyncUI?: () => void;
 }
@@ -90,6 +88,9 @@ export function stepInteraction(st: InteractionState, deps: InteractionDeps, dt:
         deps.onHandSwing?.();
         particles.spawn(hit.bx, hit.by, hit.bz, hit.type, 14, chunks.atlas);
         if (canHarvestOWBlock(hit.type, held)) physics.spawnDrop(chunks, meta.drops ?? hit.type, hit.bx, hit.by, hit.bz, 1);
+        if (held?.kind === 'tool' && held.durability !== undefined && --held.durability <= 0) {
+          deps.hotbar[deps.selectedSlot] = null;
+        }
         deps.onSyncUI?.();
       }
       resetMining();

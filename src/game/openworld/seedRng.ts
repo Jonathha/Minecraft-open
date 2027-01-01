@@ -7,13 +7,17 @@
  * 2D/3D gradient noise with seeded permutation tables.
  */
 
+export type Region = 'home' | 'frost' | 'geode';
+
 export interface OpenWorldConfig {
+  region?: Region;
   id: string;
   name: string;
   seedInput: string;
   seed: bigint;
   mode: 'survival' | 'creative';
   worldType: 'normal' | 'mountains' | 'islands';
+  generationVersion?: 1 | 2 | 3;
   renderDistance: number;
   createdAt: number;
   lastPlayedAt: number;

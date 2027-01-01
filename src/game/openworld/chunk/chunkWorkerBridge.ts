@@ -30,6 +30,8 @@ export class ChunkWorkerBridge {
         type: 'init',
         seedString: sampler.seed.toString(),
         worldType: sampler.worldType,
+        generationVersion: sampler.generationVersion,
+        region: sampler.region,
       });
       this.ready = true;
     } catch {

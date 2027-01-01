@@ -13,6 +13,51 @@ const _quatX = new THREE.Quaternion();
 const _axisY = new THREE.Vector3(0, 1, 0);
 const _axisX = new THREE.Vector3(1, 0, 0);
 
+export interface SurvivalStats {
+  hunger: number;
+  saturation: number;
+  exhaustion: number;
+  experience: number;
+  recoveryTime: number;
+}
+
+export function initialStats(saved?: Partial<SurvivalStats>): SurvivalStats {
+  return {
+    hunger: saved?.hunger ?? 20, saturation: saved?.saturation ?? 5,
+    exhaustion: saved?.exhaustion ?? 0, experience: saved?.experience ?? 0, recoveryTime: saved?.recoveryTime ?? 0,
+  };
+}
+
+export function eatFood(stats: SurvivalStats, nutrition: number) {
+  if (stats.hunger >= 20) return false;
+  stats.hunger = Math.min(20, stats.hunger + nutrition);
+  stats.saturation = Math.min(stats.hunger, stats.saturation + Math.ceil(nutrition / 2));
+  stats.recoveryTime = 0;
+  return true;
+}
+
+export function stepNutrition(stats: SurvivalStats, player: PlayerMotionState, dt: number, injured: boolean) {
+  if (player.isMoving) {
+    const exertion = player.inWater ? 0.08 : player.isSprinting ? 0.12 : 0.025;
+    stats.exhaustion += dt * exertion;
+  }
+  if (stats.exhaustion >= 1) {
+    stats.exhaustion -= 1;
+    if (stats.saturation > 0) stats.saturation--;
+    else if (stats.hunger > 0) stats.hunger--;
+  }
+  const recovering = injured && stats.hunger >= 16 && !player.underwater;
+  if (!recovering && stats.hunger > 0) {
+    stats.recoveryTime = 0;
+    return 0;
+  }
+  stats.recoveryTime += dt;
+  if (stats.recoveryTime < (recovering ? 4 : 8)) return 0;
+  stats.recoveryTime = 0;
+  if (recovering) stats.exhaustion += 0.75;
+  return recovering ? 1 : -1;
+}
+
 export function stepPlayerVitals(
   state: PlayerMotionState,
   chunks: OpenWorldChunks,

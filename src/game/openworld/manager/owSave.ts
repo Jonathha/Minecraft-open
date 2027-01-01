@@ -8,7 +8,7 @@ import { OpenWorldChunks } from '../chunkEngine';
 import { OpenWorldConfig } from '../seedRng';
 import { SavedOpenWorld, saveWorldToDB } from '../worldStorage';
 
-export async function persistOpenWorld(
+export function snapshotWorld(
   config: OpenWorldConfig,
   chunks: OpenWorldChunks,
   position: THREE.Vector3,
@@ -16,15 +16,24 @@ export async function persistOpenWorld(
   pitch: number,
   health: number,
   timeOfDay: number,
-  hotbar: (OWSlotItem | null)[]
-): Promise<boolean> {
+  hotbar: (OWSlotItem | null)[],
+  stats?: SavedOpenWorld['stats'],
+  lostItems?: SavedOpenWorld['lostItems'],
+  dayNumber = 1,
+  equipment: (OWSlotItem | null)[] = [],
+  bed?: SavedOpenWorld['bed'],
+  regions?: SavedOpenWorld['regions'],
+  chests?: SavedOpenWorld['chests']
+): SavedOpenWorld {
   const saved: SavedOpenWorld = {
+    region: config.region, regions, chests: structuredClone(chests), crops: chunks.devices.cropAges(),
     id: config.id,
     name: config.name,
     seedInput: config.seedInput,
     seedString: config.seed.toString(),
     mode: config.mode,
     worldType: config.worldType,
+    generationVersion: config.generationVersion,
     renderDistance: config.renderDistance,
     createdAt: config.createdAt,
     lastPlayedAt: Date.now(),
@@ -32,9 +41,19 @@ export async function persistOpenWorld(
     yaw,
     pitch,
     health,
+    stats: stats && { ...stats },
+    lostItems: lostItems?.map((bag) => ({ ...bag, items: bag.items.map((item) => ({ ...item })) })),
     timeOfDay,
-    hotbar: hotbar.map((it) => (it ? { ...it } : null)),
+    dayNumber,
+    bed,
+    equipment: equipment.map(item => item && { ...item }),
+    hotbar: hotbar.slice(0, 9).map((it) => (it ? { ...it } : null)),
+    backpack: hotbar.slice(9).map((it) => (it ? { ...it } : null)),
     deltas: chunks.exportDeltas(),
   };
-  return saveWorldToDB(saved);
+  return saved;
+}
+
+export function persistOpenWorld(...args: Parameters<typeof snapshotWorld>) {
+  return saveWorldToDB(snapshotWorld(...args));
 }

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { GameEngine } from './game/gameEngine';
+import type { StartOpenWorldOptions } from './game/openworld/manager/owTypes';
 import { MainMenu } from './components/MainMenu';
 import { GameHud } from './components/GameHud';
 import { MobileControls } from './components/MobileControls';
@@ -28,7 +29,7 @@ function readOWPreferences(): OWPreferences {
   } catch { return DEFAULT_OW_PREFERENCES; }
 }
 
-export default function App() {
+export default function App({ initialWorld }: { initialWorld?: StartOpenWorldOptions }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const engineRef = useRef<GameEngine | null>(null);
   const prevActiveShopRef = useRef<'item_shop' | 'upgrade_shop' | null>(null);
@@ -97,6 +98,10 @@ export default function App() {
   });
 
   useEffect(() => {
+    if (initialWorld) engineRef.current?.startOpenWorld(initialWorld);
+  }, [initialWorld]);
+
+  useEffect(() => {
     if (gameState === 'openworld') {
       try { localStorage.setItem(OW_PREFERENCES_KEY, JSON.stringify(owPreferences)); } catch { /* storage unavailable */ }
       const ow = engineRef.current?.openWorld;
@@ -114,6 +119,14 @@ export default function App() {
     }
   }, [gameState, owInventoryOpen, owPauseOpen, owModalOpen]);
 
+  const owDead = gameState === 'openworld' && openWorldState?.health === 0;
+  useEffect(() => {
+    if (!owDead) return;
+    document.exitPointerLock?.();
+    setOwInventoryOpen(false);
+    setOwPauseOpen(false);
+  }, [owDead]);
+
   const { rejectionCount } = useRejectionLogsListener(setLogsModalOpen, gameState !== 'openworld');
   useGameInput({
     engineRef,
@@ -121,7 +134,7 @@ export default function App() {
     activeShop,
     setActiveShop,
     setSelectedSlot,
-    modalOpen: reportModalOpen || banModalOpen || logsModalOpen || mailboxOpen || rankingOpen || owModalOpen || owInventoryOpen || owPauseOpen,
+    modalOpen: owDead || reportModalOpen || banModalOpen || logsModalOpen || mailboxOpen || rankingOpen || owModalOpen || owInventoryOpen || owPauseOpen,
     skipCanvasActionRef,
   });
 
@@ -165,6 +178,7 @@ export default function App() {
       setLogsModalOpen(false);
       setBanModalOpen(false);
     }
+    if (gameState === 'openworld' && engineRef.current) engineRef.current.openWorld.paused = owPauseOpen;
     if (owInventoryOpen || owPauseOpen || owModalOpen) {
       engineRef.current?.openWorld.clearInputs();
     }
@@ -178,7 +192,7 @@ export default function App() {
   }, [isRespawning, gameState, activeShop, banModalOpen, logsModalOpen, reportModalOpen, mailboxOpen, rankingOpen, owInventoryOpen, owPauseOpen, owModalOpen]);
 
   useEffect(() => {
-    if (gameState !== 'openworld') return;
+    if (gameState !== 'openworld' || owDead) return;
     const onOwKeyDown = (e: KeyboardEvent) => {
       if (e.repeat) return;
       const target = e.target;
@@ -216,7 +230,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onOwKeyDown);
     return () => window.removeEventListener('keydown', onOwKeyDown);
-  }, [gameState, owInventoryOpen, owPauseOpen]);
+  }, [gameState, owInventoryOpen, owPauseOpen, owDead]);
 
   const handleCanvasMouseDown = () => {
     const engine = engineRef.current;
@@ -309,7 +323,10 @@ export default function App() {
         }`}
       />
 
-      {gameState === 'menu' && (
+      {gameState === 'menu' && initialWorld && !owModalOpen && (
+        <div className="fixed inset-0 grid place-items-center bg-slate-950 text-white">Preparando o terreno…</div>
+      )}
+      {gameState === 'menu' && !initialWorld && (
         <MainMenu
           engine={engineRef.current}
           onEnter={() => {
@@ -466,6 +483,7 @@ export default function App() {
 
       {owModalOpen && (
         <OpenWorldModal
+          standalone={!!initialWorld}
           isOpen={owModalOpen}
           onClose={() => setOwModalOpen(false)}
           onCreateWorld={(opts) => {
@@ -494,12 +512,7 @@ export default function App() {
           inventoryOpen={owInventoryOpen}
           pauseOpen={owPauseOpen}
           isMobile={isMobile}
-          onSelectSlot={(slot) => {
-            if (engineRef.current) {
-              engineRef.current.openWorld.selectedSlot = slot;
-              engineRef.current.onSyncUI?.();
-            }
-          }}
+          onSelectSlot={(slot) => engineRef.current?.openWorld.selectInventorySlot(slot)}
           onCloseInventory={() => setOwInventoryOpen(false)}
           onToggleInventory={() => {
             if (owPauseOpen) return;
@@ -513,6 +526,9 @@ export default function App() {
             }
             setOwInventoryOpen(false);
           }}
+          onMoveItem={(from, to, split) => engineRef.current?.openWorld.moveItem(from, to, split)}
+          onEnchant={() => engineRef.current?.openWorld.enchant()}
+          onRepair={() => engineRef.current?.openWorld.repair()}
           onCraft={(recipeId) => {
             const recipe = OW_CRAFT_RECIPES.find((r) => r.id === recipeId);
             if (recipe) engineRef.current?.openWorld.craft(recipe);
@@ -532,6 +548,11 @@ export default function App() {
           onSetTime={(preset) => engineRef.current?.openWorld.setTimePreset(preset)}
           onSetRenderDistance={(rd) => engineRef.current?.openWorld.setRenderDistance(rd)}
           onSave={() => { void engineRef.current?.openWorld.saveWorld(true); }}
+          onTravel={region => {
+            engineRef.current?.openWorld.travel(region);
+            setOwPauseOpen(false);
+          }}
+          onRespawn={() => engineRef.current?.openWorld.respawn()}
           onTeleportSpawn={() => engineRef.current?.openWorld.teleportToSpawn()}
           onExitToMenu={() => {
             setOwPauseOpen(false);
@@ -540,6 +561,7 @@ export default function App() {
             const finish = () => {
               if (!engine) return;
               engine.startMenu();
+              if (initialWorld) setOwModalOpen(true);
               // The menu render loop exits before its periodic UI sync.
               engine.onSyncUI?.();
             };

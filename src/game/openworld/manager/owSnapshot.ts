@@ -23,6 +23,12 @@ export function buildOpenWorldSnapshot(params: {
   climate: ClimateSample | null;
   position: THREE.Vector3;
   yaw: number;
+  room?: string;
+  chest?: (OWSlotItem | null)[];
+  equipment?: (OWSlotItem | null)[];
+  stations?: number[];
+  hunger?: number;
+  experience?: number;
   health: number;
   maxHealth: number;
   isFlying: boolean;
@@ -45,6 +51,7 @@ export function buildOpenWorldSnapshot(params: {
   return {
     active: params.active,
     worldId: cfg?.id ?? '',
+    region: cfg?.region,
     worldName: cfg?.name ?? 'Mundo Aberto',
     seedInput: cfg?.seedInput ?? '0',
     seedNumeric: cfg?.seed.toString() ?? '0',
@@ -67,6 +74,12 @@ export function buildOpenWorldSnapshot(params: {
       t: c?.temperature ?? 0,
       h: c?.humidity ?? 0,
     },
+    room: params.room,
+    chest: params.chest?.map(item => item && { ...item }),
+    equipment: params.equipment?.map(item => item && { ...item }),
+    stations: params.stations,
+    hunger: params.hunger ?? 20,
+    experience: params.experience ?? 0,
     health: params.health,
     maxHealth: params.maxHealth,
     flying: params.isFlying,
@@ -77,7 +90,8 @@ export function buildOpenWorldSnapshot(params: {
     loadedChunks: params.loadedChunks,
     timeOfDay: params.timeOfDay,
     dayNumber: params.dayNumber,
-    hotbar: params.hotbar.map((it) => (it ? { ...it } : null)),
+    hotbar: params.hotbar.slice(0, 9).map((it) => (it ? { ...it } : null)),
+    backpack: params.hotbar.slice(9).map((it) => (it ? { ...it } : null)),
     selectedSlot: params.selectedSlot,
     miningActive: params.miningActive,
     hurtFlash: performance.now() < params.hurtFlashUntil,

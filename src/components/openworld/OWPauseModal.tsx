@@ -19,6 +19,7 @@ interface OWPauseModalProps {
   effectVolume: number;
   onSetEffectVolume: (value: number) => void;
   onSave: () => void;
+  onTravel?: (region: 'home' | 'frost' | 'geode') => void;
   onTeleportSpawn: () => void;
   onExitToMenu: () => void;
 }
@@ -54,6 +55,7 @@ export const OWPauseModal: React.FC<OWPauseModalProps> = ({
   effectVolume,
   onSetEffectVolume,
   onSave,
+  onTravel,
   onTeleportSpawn,
   onExitToMenu,
 }) => {
@@ -113,13 +115,23 @@ export const OWPauseModal: React.FC<OWPauseModalProps> = ({
           {tab === 'world' && (
             <>
               <div className={blockClass}>
-                <p className="text-xs font-semibold text-white/70 mb-2">Modo de jogo</p>
+                <p className="text-xs font-semibold text-white/70 mb-2">{snapshot.room ?? 'Modo de jogo'}</p>
                 <div className="flex gap-1.5">
-                  <button type="button" onClick={() => { sounds.playClick(); onSetMode('survival'); }} aria-pressed={snapshot.mode === 'survival'} className={choiceClass}>Sobrevivência</button>
+                  <button type="button" disabled={!!snapshot.room} onClick={() => { sounds.playClick(); onSetMode('survival'); }} aria-pressed={snapshot.mode === 'survival'} className={choiceClass}>Sobrevivência</button>
                   <button type="button" onClick={() => { sounds.playClick(); onSetMode('creative'); }} aria-pressed={snapshot.mode === 'creative'} className={choiceClass}>Criativo</button>
                 </div>
               </div>
               <div className={blockClass}>
+                {!snapshot.room && onTravel && (
+                  <div className="mb-4">
+                    <p className="text-xs font-semibold text-white/70 mb-2">Viajar com o inventário</p>
+                    <div className="flex gap-1">
+                      {([['home','Origem'],['frost','Ilhas de Gelo'],['geode','Geodo']] as const).map(([id, label]) =>
+                        <button type="button" key={id} className={choiceClass} aria-pressed={snapshot.region === id}
+                          disabled={snapshot.region === id} onClick={() => onTravel(id)}>{label}</button>)}
+                    </div>
+                  </div>
+                )}
                 <p className="text-xs font-semibold text-white/70 mb-2">Horário do mundo</p>
                 <div className="grid grid-cols-4 gap-1">
                   {TIME_PRESETS.map(([key, label]) => (

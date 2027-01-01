@@ -14,6 +14,7 @@ import { disposeChunkMeshes } from './chunk/chunkMeshApply';
 import { raycastVoxels } from './chunk/chunkRaycast';
 import { refreshChunkCenter, stepStreamingQueues, type StreamingContext } from './chunk/chunkStreaming';
 import { ChunkData, OWBlockHit, chunkKey } from './chunk/chunkTypes';
+import { WorldDevices } from './manager/owDevices';
 import { ChunkWorkerBridge } from './chunk/chunkWorkerBridge';
 
 export { CHUNK_SIZE, CHUNK_HEIGHT, WORLD_HEIGHT, chunkKey, type ChunkData, type OWBlockHit };
@@ -45,7 +46,24 @@ export class OpenWorldChunks {
 
   public get deltas() { return this.deltaStore.deltas; }
   public getRenderDistance() { return this.ctx.renderDistance; }
-  public loadDeltas(entries: Array<[string, number]>) { this.deltaStore.load(entries); }
+  public onRemoveChest?: (x:number, y:number, z:number) => void;
+  public onEdit?: (edit: number[]) => void;
+  public remoteEdit([x,y,z,b,level]: number[]) {
+    if (this.isChunkLoadedAtWorld(x,z)) {
+      writeBlock(this.chunks, this.deltaStore, this.bridge, this.ctx.dirtyQueue, c => this.rebuildChunkMesh(c),
+        x,y,z,b,true,level,false);
+    } else {
+      this.deltaStore.record(x,y,z,b,level);
+      this.bridge.postSetBlock(Math.floor(x/16),Math.floor(z/16),x&15,y,z&15,b,level);
+    }
+    this.devices.track([x,y,z].join(','), b);
+  }
+
+  public readonly devices = new WorldDevices();
+  public loadDeltas(entries: Array<[string, number]>) {
+    this.deltaStore.load(entries);
+    for (const [key, value] of entries) this.devices.track(key, value & 255);
+  }
   public exportDeltas() { return this.deltaStore.export(); }
 
   public setRenderDistance(rd: number) {
@@ -81,7 +99,12 @@ export class OpenWorldChunks {
   }
 
   public setBlock(wx: number, wy: number, wz: number, type: OWBlock, recordDelta = true, waterLevel = 0, immediateMesh = true): boolean {
-    return writeBlock(this.chunks, this.deltaStore, this.bridge, this.ctx.dirtyQueue, (c) => this.rebuildChunkMesh(c), wx, wy, wz, type, recordDelta, waterLevel, immediateMesh);
+    const wasChest = this.getBlock(wx, wy, wz) === OWBlock.CHEST;
+    const changed = writeBlock(this.chunks, this.deltaStore, this.bridge, this.ctx.dirtyQueue, (c) => this.rebuildChunkMesh(c), wx, wy, wz, type, recordDelta, waterLevel, immediateMesh);
+    if (changed) this.devices.track([Math.floor(wx), Math.floor(wy), Math.floor(wz)].join(','), type);
+    if (changed && wasChest && type !== OWBlock.CHEST) this.onRemoveChest?.(wx,wy,wz);
+    if (changed && recordDelta) this.onEdit?.([Math.floor(wx),Math.floor(wy),Math.floor(wz),type,waterLevel]);
+    return changed;
   }
 
   public ensureSpawnArea(spawnX: number, spawnZ: number, radius = 2) {

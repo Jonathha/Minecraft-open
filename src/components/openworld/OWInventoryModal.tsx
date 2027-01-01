@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Search, X } from 'lucide-react';
 import type { OpenWorldSnapshot } from '../../game/openworld/openWorldManager';
-import type { OWSlotItem } from '../../game/openworld/blocks';
+import { OWBlock, OW_TOOL_PRESETS, type OWSlotItem } from '../../game/openworld/blocks';
 import { sounds } from '../../game/audio/soundManager';
 import { OWCraftList } from './OWCraftList';
 import { useOWDialog } from './useOWDialog';
@@ -12,6 +12,9 @@ interface OWInventoryModalProps {
   onCloseInventory: () => void;
   onPickItem: (item: OWSlotItem) => void;
   onSelectSlot: (slot: number) => void;
+  onMoveItem?: (from: number, to: number, split?: boolean) => void;
+  onEnchant?: () => void;
+  onRepair?: () => void;
   onCraft: (recipeId: string) => void;
 }
 
@@ -31,6 +34,9 @@ export const OWInventoryModal: React.FC<OWInventoryModalProps> = ({
   onCloseInventory,
   onPickItem,
   onSelectSlot,
+  onMoveItem,
+  onEnchant,
+  onRepair,
   onCraft,
 }) => {
   const { dialogRef, trapTab } = useOWDialog();
@@ -41,8 +47,20 @@ export const OWInventoryModal: React.FC<OWInventoryModalProps> = ({
   const catalog = INVENTORY_CATALOG.filter((entry) =>
     (category === 'all' || category === entry.category) && matchesInventoryQuery(query, ...entry.searchKeys),
   );
-  const owned = snapshot.hotbar.flatMap((item, slot) => item && matchesInventoryQuery(query, item.name, item.id) ? [{ item, slot }] : []);
+  const owned = snapshot.hotbar.concat(snapshot.backpack ?? []).flatMap((item, slot) => item && matchesInventoryQuery(query, item.name, item.id) ? [{ item, slot }] : []);
+  const freeSlot = snapshot.backpack?.indexOf(null) ?? -1;
   const selectedItem = snapshot.hotbar[snapshot.selectedSlot];
+  const draggableSlot = (slot: number, occupied: boolean) => ({
+    draggable: !isCreative && occupied,
+    onDragStart: (event: React.DragEvent) => event.dataTransfer.setData('application/x-ow-slot', String(slot)),
+    onDragOver: (event: React.DragEvent) => event.preventDefault(),
+    onDrop: (event: React.DragEvent) => {
+      event.preventDefault();
+      const source = event.dataTransfer.getData('application/x-ow-slot');
+      if (source) onMoveItem?.(Number(source), slot, event.shiftKey);
+    },
+  });
+  const maxUses = OW_TOOL_PRESETS.find(t => t.id === selectedItem?.id)?.durability;
   const changeTab = (tab: typeof invTab) => {
     setInvTab(tab);
     setQuery('');
@@ -121,6 +139,49 @@ export const OWInventoryModal: React.FC<OWInventoryModalProps> = ({
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 sm:px-5 py-3" aria-live="polite">
+          {!isCreative && invTab === 'items' && (
+            <div className="mb-3">
+              <div className="grid grid-cols-5 gap-1">
+                {['Cabeça', 'Peito', 'Pernas', 'Pés', 'Mão livre'].map((label, index) => {
+                  const equipped = snapshot.equipment?.[index];
+                  const accepts = index === 4 || selectedItem?.armor === ['head', 'body', 'legs', 'feet'][index];
+                  const dest = accepts || !selectedItem ? snapshot.selectedSlot : snapshot.hotbar.concat(snapshot.backpack ?? []).indexOf(null);
+                  return (
+                    <button type="button" key={label} {...draggableSlot(36 + index, !!equipped)}
+                      className="ow-game-button min-w-0 text-[10px] py-1" title={equipped?.name ?? label}
+                      onClick={() => equipped ? onMoveItem?.(36 + index, dest) : onMoveItem?.(snapshot.selectedSlot, 36 + index)}>
+                      {equipped ? <img className="mx-auto w-6 h-6" draggable={false} style={pixelated} src={equipped.icon} alt={equipped.name} /> :
+                        <span className="block h-6 text-base opacity-50">+</span>}
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+              {snapshot.chest && <>
+                <p className="mt-3 mb-1 text-xs">Baú próximo · toque para trocar com o slot ativo</p>
+                <div className="grid grid-cols-9 gap-1">
+                  {snapshot.chest.map((item, i) => (
+                    <button type="button" key={i} {...draggableSlot(41+i, !!item)}
+                      className="ow-game-slot relative aspect-square" aria-label={'Baú ' + (i+1) + ' ' + (item?.name ?? 'vazio')}
+                      onClick={() => item ? onMoveItem?.(41+i, snapshot.selectedSlot) : onMoveItem?.(snapshot.selectedSlot, 41+i)}>
+                      {item && <img className="mx-auto w-3/4" src={item.icon} alt="" draggable={false} style={pixelated} />}
+                      {item && item.count > 1 && <span className="absolute right-1 bottom-0 text-xs">{item.count}</span>}
+                    </button>
+                  ))}
+                </div>
+              </>}
+              {selectedItem?.tool && !selectedItem.enchanted && (
+                <button type="button" className="ow-game-button px-2 py-1 mt-2 text-xs"
+                  disabled={!snapshot.stations?.includes(OWBlock.WORKBENCH) || (snapshot.experience ?? 0) < 20}
+                  onClick={onEnchant}>Encantar na bancada · 20 XP</button>
+              )}
+              {maxUses && selectedItem?.durability && selectedItem.durability < maxUses && (
+                <button type="button" className="ow-game-button px-2 py-1 mt-2 text-xs"
+                  disabled={!snapshot.stations?.includes(OWBlock.WORKBENCH) || (snapshot.experience ?? 0) < 5}
+                  onClick={onRepair}>Reparar na bancada · 5 XP</button>
+              )}
+            </div>
+          )}
           {invTab === 'craft' ? (
             <OWCraftList snapshot={snapshot} onCraft={onCraft} query={query} />
           ) : isCreative ? (
@@ -147,18 +208,29 @@ export const OWInventoryModal: React.FC<OWInventoryModalProps> = ({
               )}
             </>
           ) : owned.length > 0 ? (
-            <div className="ow-inventory-grid">
-              {owned.map(({ item, slot }) => (
-                <button key={slot} type="button" aria-pressed={snapshot.selectedSlot === slot} onClick={() => onSelectSlot(slot)}
-                  className="ow-item-button">
-                  <span className="ow-game-slot">
-                    <img src={item.icon} alt="" className="w-[78%] h-[78%] object-contain" style={pixelated} draggable={false} />
-                    <span className="absolute bottom-0 right-1 text-xs font-extrabold [text-shadow:1px_1px_2px_black]">×{item.count}</span>
-                  </span>
-                  <span className="ow-game-slot-label">{item.name}</span>
-                </button>
-              ))}
-            </div>
+            <>
+              <div className="flex items-center justify-between gap-2 mb-2 text-xs">
+                <span>Mochila · {snapshot.backpack?.filter(Boolean).length ?? 0}/27 · Toque no item da mochila para trocar com o slot ativo.</span>
+                {selectedItem && selectedItem.count > 1 && freeSlot >= 0 && (
+                  <button type="button" className="ow-game-button px-2 py-2" onClick={() => onMoveItem?.(snapshot.selectedSlot, 9 + freeSlot, true)}>Dividir</button>
+                )}
+                {selectedItem && freeSlot >= 0 && (
+                  <button type="button" className="ow-game-button px-3 py-2" onClick={() => onSelectSlot(9 + freeSlot)}>Guardar</button>
+                )}
+              </div>
+              <div className="ow-inventory-grid">
+                {owned.map(({ item, slot }) => (
+                  <button key={slot} {...draggableSlot(slot, true)} type="button" aria-pressed={snapshot.selectedSlot === slot} onClick={() => onSelectSlot(slot)}
+                    className="ow-item-button">
+                    <span className="ow-game-slot">
+                      <img src={item.icon} alt="" className="w-[78%] h-[78%] object-contain" style={pixelated} draggable={false} />
+                      <span className="absolute bottom-0 right-1 text-xs font-extrabold [text-shadow:1px_1px_2px_black]">{item.durability !== undefined ? item.durability + ' usos' : '×' + item.count}</span>
+                    </span>
+                    <span className="ow-game-slot-label">{slot >= 9 ? 'Mochila · ' : ''}{item.name}{item.enchanted ? ' ✦' : ''}</span>
+                  </button>
+                ))}
+              </div>
+            </>
           ) : (
             <p className="py-8 text-center text-sm text-white/65">{query.trim() ? 'Nenhum item encontrado.' : 'Seu inventário está vazio.'}</p>
           )}
@@ -173,6 +245,7 @@ export const OWInventoryModal: React.FC<OWInventoryModalProps> = ({
             {snapshot.hotbar.map((item, slot) => (
               <button
                 key={slot}
+                {...draggableSlot(slot, !!item)}
                 type="button"
                 onClick={() => onSelectSlot(slot)}
                 aria-label={`Slot ${slot + 1}: ${item?.name ?? 'vazio'}`}

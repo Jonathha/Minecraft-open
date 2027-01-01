@@ -207,8 +207,8 @@ export function useGameStateSync({
 
     if (curState === 'openworld' && engine.openWorld.active) {
       const ow = engine.openWorld.getSnapshot();
-      const hotbarSig = ow.hotbar.map((it) => (it ? `${it.id}:${it.count}` : '')).join(',');
-      const owSig = `${ow.active}|${ow.worldId}|${ow.mode}|${ow.renderDistance}|${ow.x.toFixed(1)}|${ow.y.toFixed(1)}|${ow.z.toFixed(1)}|${ow.facing}|${ow.biomeId}|${ow.health}|${ow.flying}|${ow.underwater}|${ow.fps}|${ow.loadedChunks}|${Math.floor(ow.timeOfDay * 200)}|${ow.dayNumber}|${ow.selectedSlot}|${hotbarSig}|${ow.hurtFlash}|${ow.savedToastAt}|${ow.targetBlockName}`;
+      const hotbarSig = ow.hotbar.concat(ow.backpack ?? [], ow.equipment ?? [], ow.chest ?? []).map((it) => (it ? `${it.id}:${it.count}:${it.durability ?? ''}:${it.enchanted ? 1 : 0}` : '')).join(',');
+      const owSig = `${ow.active}|${ow.room}|${ow.worldId}|${ow.region}|${ow.mode}|${ow.renderDistance}|${ow.x.toFixed(1)}|${ow.y.toFixed(1)}|${ow.z.toFixed(1)}|${ow.facing}|${ow.biomeId}|${ow.health}|${ow.hunger}|${ow.experience}|${ow.stations?.join(",")}|${ow.flying}|${ow.underwater}|${ow.fps}|${ow.loadedChunks}|${Math.floor(ow.timeOfDay * 200)}|${ow.dayNumber}|${ow.selectedSlot}|${hotbarSig}|${ow.hurtFlash}|${ow.savedToastAt}|${ow.targetBlockName}`;
       if (last.openWorldSig !== owSig) {
         last.openWorldSig = owSig;
         setOpenWorldState(ow);

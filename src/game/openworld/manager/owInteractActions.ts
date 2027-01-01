@@ -34,8 +34,7 @@ export function executePlaceOrUse(deps: InteractionDeps): boolean {
   const item = deps.hotbar[deps.selectedSlot];
   if (!item || item.count <= 0) return false;
   if (item.kind === 'food' && item.heal) {
-    if (deps.health >= deps.maxHealth && deps.mode === 'survival') return false;
-    deps.setHealth(Math.min(deps.maxHealth, deps.health + item.heal));
+    if (deps.mode === 'survival' && !deps.eat(item.heal)) return false;
     openWorldAudio.playHit('grass');
     deps.onHandSwing?.();
     if (deps.mode === 'survival' && --item.count <= 0) deps.hotbar[deps.selectedSlot] = null;
@@ -45,6 +44,8 @@ export function executePlaceOrUse(deps: InteractionDeps): boolean {
   if (item.kind !== 'block' || item.blockId === undefined || !deps.hit) return false;
   const { px, py, pz } = deps.hit;
   if (py < 0 || py >= WORLD_HEIGHT) return false;
+  if (item.blockId === OWBlock.SEED && ![OWBlock.DIRT, OWBlock.GRASS].includes(deps.chunks.getBlock(px, py - 1, pz))) return false;
+  if (OW_BLOCK_META[item.blockId].needsSupport && !deps.chunks.isSolid(px, py - 1, pz)) return false;
   const p = deps.position;
   if (
     p.x - 0.28 < px + 0.5 && p.x + 0.28 > px - 0.5 &&

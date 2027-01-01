@@ -12,6 +12,9 @@ export interface OpenWorldOverlayProps {
   onSelectSlot: (slot: number) => void;
   onCloseInventory: () => void;
   onPickItem: (item: OWSlotItem) => void;
+  onMoveItem?: (from: number, to: number, split?: boolean) => void;
+  onEnchant?: () => void;
+  onRepair?: () => void;
   onCraft: (recipeId: string) => void;
   onTogglePause: (open: boolean) => void;
   onSetMode: (mode: 'survival' | 'creative') => void;
@@ -24,6 +27,8 @@ export interface OpenWorldOverlayProps {
   effectVolume: number;
   onSetEffectVolume: (value: number) => void;
   onSave: () => void;
+  onRespawn: () => void;
+  onTravel?: (region: 'home' | 'frost' | 'geode') => void;
   onTeleportSpawn: () => void;
   onExitToMenu: () => void;
   onMobileMove: (x: number, y: number) => void;

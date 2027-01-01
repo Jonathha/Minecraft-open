@@ -38,6 +38,7 @@ export const OWTopHud: React.FC<OWTopHudProps> = ({
   return (
     <div className="absolute top-[max(0.5rem,env(safe-area-inset-top))] inset-x-2 sm:inset-x-3 flex items-start justify-between gap-2">
       <div className="min-w-0 bg-stone-950/72 border border-white/15 rounded-md px-2 sm:px-3 py-1.5 text-xs text-white/95 shadow-lg">
+        {snapshot.room && <div className="text-amber-200">{snapshot.room}</div>}
         {!debugOpen ? (
           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 tabular-nums">
             <span className="font-semibold text-emerald-300 truncate max-w-full">{snapshot.biomeName}</span>

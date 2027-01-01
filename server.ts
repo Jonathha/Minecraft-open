@@ -1,6 +1,7 @@
 import http from 'http';
 import path from 'path';
 import express from 'express';
+import { joinBuildRoom } from './server/openWorldRooms';
 import { WebSocketServer } from 'ws';
 import { createServer as createViteServer } from 'vite';
 import { ServerAntiCheatEngine } from './server/anticheat/serverAntiCheat';
@@ -31,7 +32,9 @@ setInterval(() => {
   }
 }, 10000);
 
-wss.on('connection', (ws: ClientSocket) => {
+wss.on('connection', (ws: ClientSocket, request) => {
+  const buildCode = new URL(request.url ?? '/', 'http://localhost').searchParams.get('ow');
+  if (buildCode !== null) return joinBuildRoom(ws, buildCode);
   ws.id = `usr_${Math.random().toString(36).slice(2, 9)}`;
   ws.lastSeen = Date.now();
   antiCheat.registerPlayer(ws.id);

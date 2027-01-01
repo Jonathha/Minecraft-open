@@ -93,6 +93,21 @@ export const TILE_FILES: string[] = [
   'poppy.png',                 // 71
   'dead_bush.png',             // 72
   'sugar_cane.png',            // 73 (grayscale biome grass)
+  '/textures/blocks/torch.png',
+  '/textures/blocks/bed_head_top.png',
+  '/textures/blocks/crops_0.png',
+  '/textures/blocks/crops_7.png',
+  '/textures/blocks/redstoneLight.png',
+  '/textures/blocks/redstoneLight_lit.png',
+  '/textures/blocks/blockRedstone.png',
+  '/textures/blocks/redtorch.png',
+  '/textures/blocks/redtorch_lit.png',
+  '/textures/blocks/trapdoor.png',
+  '/textures/blocks/doorWood_lower.png',
+  '/textures/blocks/jukebox_top.png',
+  '/textures/blocks/bookshelf.png',
+  '/textures/blocks/lava.png',
+  '/textures/blocks/rail.png',
 ];
 
 const TILE_INDEX = new Map<string, number>();
@@ -241,6 +256,24 @@ export function getFaceTile(block: OWBlock, face: number): number {
     case OWBlock.FLOWER_RED: return T.flowerRed;
     case OWBlock.DEADBUSH: return T.deadbush;
     case OWBlock.REEDS: return T.reeds;
+    case OWBlock.TORCH: return idx('/textures/blocks/torch.png');
+    case OWBlock.BED: return idx('/textures/blocks/bed_head_top.png');
+    case OWBlock.SEED: return idx('/textures/blocks/crops_0.png');
+    case OWBlock.WHEAT: return idx('/textures/blocks/crops_7.png');
+    case OWBlock.SWITCH: return idx('/textures/blocks/redstoneLight.png');
+    case OWBlock.SWITCH_ON: return idx('/textures/blocks/redstoneLight_lit.png');
+    case OWBlock.WIRE: return idx('/textures/blocks/blockRedstone.png');
+    case OWBlock.LAMP: return idx('/textures/blocks/redtorch.png');
+    case OWBlock.LAMP_ON: return idx('/textures/blocks/redtorch_lit.png');
+    case OWBlock.GATE: return idx('/textures/blocks/trapdoor.png');
+    case OWBlock.GATE_OPEN: return idx('/textures/blocks/doorWood_lower.png');
+    case OWBlock.CHEST: return face === 2 || face === 4 ? idx('/textures/blocks/jukebox_top.png') : T.sprucePlanks;
+    case OWBlock.RAIL: return face === 2 ? idx('/textures/blocks/rail.png') : T.stoneBricks;
+    case OWBlock.MAGMA: return idx('/textures/blocks/lava.png');
+    case OWBlock.PRESSURE: return face === 2 ? T.ironBlock : T.stoneBricks;
+    case OWBlock.BUTTON: return idx('/textures/blocks/redtorch.png');
+    case OWBlock.BUTTON_ON: return idx('/textures/blocks/redtorch_lit.png');
+    case OWBlock.MARKET: return face === 2 ? T.redWool : idx('/textures/blocks/bookshelf.png');
     default: return T.stone;
   }
 }
