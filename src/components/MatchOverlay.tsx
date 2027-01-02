@@ -1,7 +1,6 @@
 import React from 'react';
-import { X, Eye, Flag, Trophy, ShieldAlert, ArrowUpRight, Clock, Swords, Hammer, BedDouble, Sparkles, RotateCcw } from 'lucide-react';
+import { X, Eye, Flag, Trophy, ShieldAlert, ArrowUpRight, Clock, Swords, Hammer, BedDouble, Sparkles } from 'lucide-react';
 import { MatchInfo } from '../types/game';
-import type { SoloWaveState } from '../types/solo';
 import type { QueueStatusPayload } from '../game/network/networkTypes';
 import {
   evaluateMatchPerformance,
@@ -29,8 +28,6 @@ interface MatchOverlayProps {
   rankProfile?: PlayerRankProfile;
   lastMatchResult?: MatchRankResult | null;
   fallbackStats?: MatchPerformanceStats | null;
-  soloState?: SoloWaveState;
-  onRetrySolo?: () => void;
   onCancelQueue: () => void;
   onReturnToLobby: () => void;
   onWatchReplay: () => void;
@@ -75,109 +72,12 @@ export const MatchOverlay: React.FC<MatchOverlayProps> = ({
   rankProfile,
   lastMatchResult,
   fallbackStats,
-  soloState,
-  onRetrySolo,
   onCancelQueue,
   onReturnToLobby,
   onWatchReplay,
   onOpenReport,
   onOpenRanking,
 }) => {
-  if (isEnded && matchInfo.roomId.startsWith('solo_') && soloState) {
-    const isNewRecord = soloState.isNewRecord;
-    return (
-      <div className="fixed inset-0 bg-black/82 backdrop-blur-sm z-50 flex items-center justify-center p-3 sm:p-4 font-sans select-none">
-        <div className="w-[min(96vw,460px)] overflow-hidden rounded-xl bg-[#090e1a] border border-white/15 shadow-[0_28px_80px_rgba(0,0,0,0.85)] animate-victory-hero">
-          <div
-            className={`px-5 py-5 border-b border-white/10 ${
-              isNewRecord
-                ? 'bg-gradient-to-br from-amber-500/22 via-emerald-950/50 to-[#090e1a]'
-                : 'bg-gradient-to-br from-sky-600/20 via-slate-900/80 to-[#090e1a]'
-            }`}
-          >
-            <div className="flex items-center gap-3.5">
-              <div
-                className={`w-12 h-12 rounded-xl flex items-center justify-center border shrink-0 shadow-lg ${
-                  isNewRecord
-                    ? 'bg-amber-400/18 border-amber-300/50 text-amber-300'
-                    : 'bg-sky-400/15 border-sky-300/40 text-sky-300'
-                }`}
-              >
-                {isNewRecord ? <Trophy className="w-6 h-6" /> : <Swords className="w-6 h-6" />}
-              </div>
-              <div className="min-w-0">
-                <h2
-                  className={`font-display font-extrabold tracking-wide uppercase leading-none ${
-                    isNewRecord ? 'text-amber-300' : 'text-white'
-                  }`}
-                  style={{ fontSize: 'clamp(1.6rem, 4vw, 2.2rem)' }}
-                >
-                  {isNewRecord ? 'NOVO RECORDE!' : 'FIM DA SOBREVIVÊNCIA'}
-                </h2>
-                <p className="text-xs sm:text-sm text-slate-300 mt-1">
-                  {isNewRecord
-                    ? 'Você superou sua melhor marca no modo solo.'
-                    : 'Sua cama caiu após segurar a horda na arena.'}
-                </p>
-              </div>
-            </div>
-          </div>
-
-          <div className="px-5 py-5 space-y-4">
-            <div className="grid grid-cols-2 gap-2.5">
-              <div className="rounded-lg bg-white/[0.04] border border-white/10 px-3.5 py-3">
-                <div className="text-[11px] text-slate-400">Onda Alcançada</div>
-                <div className="font-display text-2xl font-extrabold text-amber-300 tabular-nums mt-0.5 leading-none">
-                  {soloState.wave}
-                </div>
-              </div>
-              <div className="rounded-lg bg-white/[0.04] border border-white/10 px-3.5 py-3">
-                <div className="text-[11px] text-slate-400">Pontuação</div>
-                <div className="font-display text-2xl font-extrabold text-emerald-300 tabular-nums mt-0.5 leading-none">
-                  {soloState.score}
-                </div>
-              </div>
-              <div className="rounded-lg bg-white/[0.04] border border-white/10 px-3.5 py-3">
-                <div className="text-[11px] text-slate-400">Abates</div>
-                <div className="font-display text-2xl font-extrabold text-white tabular-nums mt-0.5 leading-none">
-                  {soloState.kills}
-                </div>
-              </div>
-              <div className="rounded-lg bg-white/[0.04] border border-white/10 px-3.5 py-3">
-                <div className="text-[11px] text-slate-400">Melhor Onda</div>
-                <div className="font-display text-2xl font-extrabold text-sky-300 tabular-nums mt-0.5 leading-none">
-                  {soloState.bestWave}
-                </div>
-              </div>
-            </div>
-
-            <div className="space-y-2 pt-1">
-              {onRetrySolo && (
-                <button
-                  id="btn-retry-solo"
-                  type="button"
-                  onClick={onRetrySolo}
-                  className="w-full min-h-[48px] py-2.5 bg-emerald-400 hover:bg-emerald-300 active:scale-[0.99] text-[#05231b] font-extrabold rounded-lg text-sm sm:text-base tracking-wide uppercase transition-all shadow-[0_10px_24px_rgba(16,185,129,0.28)] cursor-pointer inline-flex items-center justify-center gap-2"
-                >
-                  <RotateCcw className="w-4 h-4" />
-                  <span>Jogar Novamente</span>
-                </button>
-              )}
-              <button
-                id="btn-return-lobby"
-                type="button"
-                onClick={onReturnToLobby}
-                className="w-full min-h-[44px] py-2 bg-white/8 hover:bg-white/14 text-white border border-white/15 font-bold rounded-lg text-xs sm:text-sm tracking-wide uppercase transition-colors cursor-pointer"
-              >
-                Voltar ao Lobby
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
   if (isEnded) {
     const isWinner = matchInfo.winner === matchInfo.myTeam;
     const stats: MatchPerformanceStats = lastMatchResult?.stats || fallbackStats || {

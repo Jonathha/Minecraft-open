@@ -34,6 +34,7 @@ import {
   handlePlayerSwing,
   handleShopBuy,
 } from './wsActionHandler';
+import { handleKnockoutWsMessage, isKnockoutMessageType } from './knockout/knockoutWsHandler';
 
 export { handleWsClose };
 
@@ -46,6 +47,10 @@ export function handleWsMessage(ws: ClientSocket, raw: any, antiCheat: ServerAnt
     const msg = JSON.parse(raw.toString());
     if (msg.type !== 'ping:check' && msg.type !== 'mailbox:request' && msg.type !== 'mailbox:mark_read' && msg.type !== 'rank:request') {
       ws.lastGamePacketAt = ws.lastSeen;
+    }
+    if (isKnockoutMessageType(msg.type)) {
+      handleKnockoutWsMessage(ws, msg);
+      return;
     }
     if (msg.type === 'session:init') {
       handleSessionInit(ws, msg);

@@ -42,11 +42,11 @@ export function buildAtmosphereParts(
 
   const sunMesh = new THREE.Mesh(
     new THREE.PlaneGeometry(18, 18),
-    new THREE.MeshBasicMaterial({ color: 0xfff5c0, side: THREE.DoubleSide, fog: false })
+    new THREE.MeshBasicMaterial({ color: 0xfff5c0, side: THREE.DoubleSide, fog: false, transparent: true, opacity: 1 })
   );
   const moonMesh = new THREE.Mesh(
     new THREE.PlaneGeometry(13, 13),
-    new THREE.MeshBasicMaterial({ color: 0xe2e8f0, side: THREE.DoubleSide, fog: false })
+    new THREE.MeshBasicMaterial({ color: 0xe2e8f0, side: THREE.DoubleSide, fog: false, transparent: true, opacity: 1 })
   );
   worldGroup.add(sunMesh, moonMesh);
 

@@ -34,12 +34,6 @@ export interface InteractionContext {
   onStartTestArena?: () => void;
   onOpenShop?: (shopType: 'item_shop' | 'upgrade_shop') => void;
   onBedDestroyed: (team: Team, by: Team) => void;
-  onSoloMeleeAttack?: (
-    raycaster: THREE.Raycaster,
-    bodyEyePos: THREE.Vector3,
-    horizDir: THREE.Vector3,
-    damage: number
-  ) => boolean;
   onOpponentDeath: () => void;
   onHealPlayer?: (amount: number) => void;
   onDamagePlayer?: (amount: number) => void;

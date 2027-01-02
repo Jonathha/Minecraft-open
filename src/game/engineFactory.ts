@@ -21,9 +21,6 @@ export function createEngineMatchManager(engine: GameEngine): MatchManager {
       document.exitPointerLock?.();
       const snapshot: MatchPerformanceStats = engine.match.getFinalStatsSnapshot();
       const roomId = engine.match.matchInfo.roomId || '';
-      if (roomId.startsWith('solo_')) {
-        engine.solo?.finishRun();
-      }
       if (roomId.startsWith('rankedbot_') && engine.network?.isConnected) {
         engine.network.sendRankedBotEnd(won, { ...snapshot });
       }
@@ -36,15 +33,7 @@ export function createEngineMatchManager(engine: GameEngine): MatchManager {
     },
     () => engine.onSyncUI?.(),
     () => {
-      const isSolo = (engine.match.matchInfo.roomId || '').startsWith('solo_');
       engine.resetMatchLoadout();
-      if (isSolo) {
-        engine.inventory.iron = Math.max(engine.inventory.iron, 18);
-        engine.inventory.gold = Math.max(engine.inventory.gold, 4);
-        engine.syncResourcesToHotbar();
-        engine.match.activateSpawnShield(1500);
-        return;
-      }
       const spawn = engine.match.matchInfo.myTeam === 'red' ? engine.arenaLocs?.redSpawn : engine.arenaLocs?.blueSpawn;
       if (spawn) engine.network?.sendRespawn({ x: spawn.x, y: spawn.y, z: spawn.z });
       if (!engine.network?.isConnected) {
@@ -53,9 +42,7 @@ export function createEngineMatchManager(engine: GameEngine): MatchManager {
     },
     () => {
       engine.interaction?.clearPendingPlacements();
-      if (!(engine.match.matchInfo.roomId || '').startsWith('solo_')) {
-        engine.network?.sendDeath();
-      }
+      engine.network?.sendDeath();
     },
     {
       onResetRoundLoadout: () => engine.resetMatchLoadout(),
@@ -92,9 +79,6 @@ export function createEngineInteractionHandler(engine: GameEngine): InteractionH
     getBot: () => engine.bot,
     getOtherPlayers: () => {
       const others: Array<{ x: number; y: number; z: number }> = [];
-      if (engine.solo?.isActive) {
-        return engine.solo.getAlivePositions();
-      }
       if (engine.bot) {
         if (engine.bot.isAlive) {
           others.push({ x: engine.bot.position.x, y: engine.bot.position.y, z: engine.bot.position.z });
@@ -120,29 +104,6 @@ export function createEngineInteractionHandler(engine: GameEngine): InteractionH
     onStartTestArena: () => engine.startMatch('test_arena_' + Date.now(), 'red', 'Bot de Teste'),
     onOpenShop: (t) => engine.onOpenShop?.(t),
     onBedDestroyed: (tm, by) => engine.match.handleBedDestroyed(tm, by),
-    onSoloMeleeAttack: (raycaster, bodyEyePos, horizDir, damage) => {
-      if (!engine.solo?.isActive) return false;
-      return engine.solo.tryMeleeHit(raycaster, bodyEyePos, horizDir, damage, engine.world, {
-        onDamagePlayer: (dmg, dir) => engine.match.takeDamage(dmg, dir),
-        onHealPlayer: (amt) => {
-          engine.match.health = Math.min(20, engine.match.health + amt);
-          engine.onSyncUI?.();
-        },
-        onDestroyRedBed: () => {
-          if (engine.match.matchInfo.redBed) engine.match.handleBedDestroyed('red');
-        },
-        onAwardResources: (delta) => {
-          engine.inventory.iron += delta.iron ?? 0;
-          engine.inventory.gold += delta.gold ?? 0;
-          engine.inventory.diamond += delta.diamond ?? 0;
-          engine.inventory.emerald += delta.emerald ?? 0;
-          engine.syncResourcesToHotbar();
-        },
-        onRecordKillStat: () => { engine.match.stats.kills += 1; },
-        onRecordDamageDealt: (dmg) => engine.match.recordDamageDealt(dmg),
-        onSyncUI: () => engine.onSyncUI?.(),
-      });
-    },
     onOpponentDeath: () => engine.match.handleOpponentDeath(engine.bot),
     onHealPlayer: (amt) => { engine.match.health = Math.min(20, engine.match.health + amt); engine.onSyncUI?.(); },
     onDamagePlayer: (amt) => {

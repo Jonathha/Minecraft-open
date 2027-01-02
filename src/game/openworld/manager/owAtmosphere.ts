@@ -27,8 +27,10 @@ export class AtmosphereRig {
   private parts: AtmosphereParts;
   private cloudMode: CloudMode = 'fancy';
   private startedAt = performance.now();
+  private activeScene: THREE.Scene;
 
   constructor(worldGroup: THREE.Group, scene: THREE.Scene) {
+    this.activeScene = scene;
     this.parts = buildAtmosphereParts(worldGroup, _skyDayZenith, _skyDayHorizon);
     this.weather = new LocalWeather(worldGroup);
     scene.fog = new THREE.FogExp2(0xa6d2f8, 0.0115);
@@ -47,7 +49,7 @@ export class AtmosphereRig {
   }
 
   public updateWeather(world: OpenWorldChunks, pos: THREE.Vector3, dt: number, clock: number, temperature: number, submerged: boolean, torch = false) {
-    this.weather.update(world, this.parts, pos, dt, clock, temperature, submerged, torch);
+    this.weather.update(world, this.parts, pos, dt, clock, temperature, submerged, torch, this.activeScene);
   }
 
   public dispose() {
@@ -63,6 +65,7 @@ export class AtmosphereRig {
   }
 
   public update(scene: THREE.Scene, pos: THREE.Vector3, timeOfDay: number, underwater: boolean, renderDistance: number) {
+    this.activeScene = scene;
     const p = this.parts;
     const angle = timeOfDay * Math.PI * 2;
     const sunY = Math.sin(angle), sunX = Math.cos(angle);
@@ -85,6 +88,10 @@ export class AtmosphereRig {
     p.sunMesh.lookAt(pos);
     p.moonMesh.position.set(pos.x - sunX * r, pos.y - sunY * r, pos.z + r * 0.22);
     p.moonMesh.lookAt(pos);
+    p.sunMesh.visible = !underwater;
+    p.moonMesh.visible = !underwater;
+    if (p.sunMesh.material instanceof THREE.MeshBasicMaterial) p.sunMesh.material.opacity = 1;
+    if (p.moonMesh.material instanceof THREE.MeshBasicMaterial) p.moonMesh.material.opacity = 1;
     p.starPoints.position.copy(pos);
     p.starMat.opacity = underwater ? 0 : Math.max(0, (1 - dayFactor * 1.45) * 0.85);
 

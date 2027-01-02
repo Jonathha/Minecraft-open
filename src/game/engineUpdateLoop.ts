@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GameEngine } from './gameEngine';
 import { sounds } from './audio/soundManager';
 import { ARENA_BARRIER_Z } from './world/arenaBuilder';
+import { LOBBY_SPAWN_POS, LOBBY_SPAWN_YAW } from './world/lobbyBuilder';
 import { createCharacterModel } from './graphics/characterModel';
 
 import { BlockType } from '../types/game';
@@ -35,6 +36,21 @@ export function updateEngineFrame(engine: GameEngine, delta: number, time: numbe
     }
     engine.renderer.render(engine.scene, engine.camera);
     return;
+  } else if (engine.state === 'knockout') {
+    engine.blockHighlightMesh.visible = false;
+    if (engine.freeCamBodyMesh) engine.freeCamBodyMesh.visible = false;
+    if (engine.firstPersonHand) engine.firstPersonHand.group.visible = false;
+    engine.knockout.update(delta, time);
+    accumulator.uiSyncTimer += delta;
+    if (accumulator.uiSyncTimer >= 0.08) {
+      accumulator.uiSyncTimer = 0;
+      if (engine.renderer.shadowMap.enabled) {
+        engine.renderer.shadowMap.needsUpdate = true;
+      }
+      engine.onSyncUI?.();
+    }
+    engine.renderer.render(engine.scene, engine.camera);
+    return;
   } else if (engine.state === 'lobby') {
     engine.blockHighlightMesh.visible = false;
     engine.player.zLimit = null;
@@ -46,8 +62,8 @@ export function updateEngineFrame(engine: GameEngine, delta: number, time: numbe
     engine.particles.update(delta);
     if (engine.player.position.y < -8) {
       sounds.playTeleport();
-      engine.network.sendRespawn({ x: 0, y: 1, z: 8 });
-      engine.player.teleport(new THREE.Vector3(0, 1, 8), Math.PI);
+      engine.network.sendRespawn({ x: LOBBY_SPAWN_POS.x, y: LOBBY_SPAWN_POS.y, z: LOBBY_SPAWN_POS.z });
+      engine.player.teleport(LOBBY_SPAWN_POS.clone(), LOBBY_SPAWN_YAW);
     }
   } else if (engine.state === 'match') {
     const isRespawning = engine.match.isRespawning;
@@ -131,39 +147,7 @@ export function updateEngineFrame(engine: GameEngine, delta: number, time: numbe
       engine.onSyncUI?.();
     }
 
-    if (engine.solo?.isActive) {
-      const playerAlive = !isRespawning && !isRoundTransition && engine.match.health > 0;
-      engine.solo.update(
-        delta,
-        time,
-        engine.player.position,
-        playerAlive,
-        engine.match.matchInfo.redBed,
-        engine.world,
-        {
-          onDamagePlayer: (dmg, dir) => engine.match.takeDamage(dmg, dir),
-          onHealPlayer: (amt) => {
-            engine.match.health = Math.min(20, engine.match.health + amt);
-            engine.onSyncUI?.();
-          },
-          onDestroyRedBed: () => {
-            if (engine.match.matchInfo.redBed) {
-              engine.match.handleBedDestroyed('red');
-            }
-          },
-          onAwardResources: (resDelta) => {
-            engine.inventory.iron += resDelta.iron ?? 0;
-            engine.inventory.gold += resDelta.gold ?? 0;
-            engine.inventory.diamond += resDelta.diamond ?? 0;
-            engine.inventory.emerald += resDelta.emerald ?? 0;
-            engine.syncResourcesToHotbar();
-          },
-          onRecordKillStat: () => { engine.match.stats.kills += 1; },
-          onRecordDamageDealt: (dmg) => engine.match.recordDamageDealt(dmg),
-          onSyncUI: () => engine.onSyncUI?.(),
-        }
-      );
-    } else if (engine.bot && !isRoundTransition) {
+    if (engine.bot && !isRoundTransition) {
       const isPracticeRoom = engine.match.matchInfo.roomId.startsWith('practice_');
       const playerAlive = !isRespawning && !isRoundTransition && engine.match.health > 0;
       engine.bot.update(
@@ -236,7 +220,7 @@ export function updateEngineFrame(engine: GameEngine, delta: number, time: numbe
       engine.match.takeDamage(20, new THREE.Vector3(0, 0, 0));
     }
 
-    if (isRespawning || isRoundTransition || engine.solo?.isActive) {
+    if (isRespawning || isRoundTransition) {
       accumulator.value = 0;
     } else {
       accumulator.value += delta;

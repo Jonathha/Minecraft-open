@@ -28,6 +28,7 @@ import {
 import type { MapId, QueueMode } from '../src/types/game';
 import { FLAT_STONE_TARGET_ROUNDS, getMapSpec, hasBedsOnMap, normalizeMapId } from '../src/shared/arenaMaps';
 import { registerRoomBedState, registerRoomBlocksMapId } from './anticheat/serverWorldBlocks';
+import { handleKnockoutDisconnect } from './knockout/knockoutWsHandler';
 
 function buildPenaltyMessage(ban: { reason: string; type?: 'ban' | 'blacklist'; expiresAt?: number }): string {
   if (ban.type === 'blacklist' && ban.expiresAt) {
@@ -320,6 +321,7 @@ export function handleMatchLeave(ws: ClientSocket, antiCheat: ServerAntiCheatEng
 }
 
 export function handleWsClose(ws: ClientSocket, antiCheat: ServerAntiCheatEngine) {
+  handleKnockoutDisconnect(ws);
   const playerDataSnapshot = ws.id ? antiCheat.getPlayerData(ws.id) : undefined;
   removeFromQueueAndPending(ws);
   if (ws.room) {

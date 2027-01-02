@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Flag, Maximize2, Minimize2 } from 'lucide-react';
 import { GameState, HotbarItem, MatchInfo, ResourceCounts } from '../types/game';
-import type { SoloWaveState } from '../types/solo';
 import { GameStatusBars } from './GameStatusBars';
 import { GameHotbar } from './GameHotbar';
 import { MailboxButton } from './MailboxButton';
@@ -25,16 +24,13 @@ interface GameHudProps {
   mailboxAnalyzingCount?: number;
   onOpenMailbox?: () => void;
   isMobile?: boolean;
-  soloState?: SoloWaveState;
 }
 
 export const GameHud: React.FC<GameHudProps> = ({
-  state, health, resources, matchInfo, hotbar, selectedSlot, freeCamEnabled, hurtActive, shieldActive, isRespawning, onExitFreeCam, onSelectSlot, onOpenReport, mailboxUnreadCount = 0, mailboxAnalyzingCount = 0, onOpenMailbox, isMobile = false, soloState
+  state, health, resources, matchInfo, hotbar, selectedSlot, freeCamEnabled, hurtActive, shieldActive, isRespawning, onExitFreeCam, onSelectSlot, onOpenReport, mailboxUnreadCount = 0, mailboxAnalyzingCount = 0, onOpenMailbox, isMobile = false
 }) => {
   const isMatch = state === 'match' || state === 'ended';
   const isFlatArena = matchInfo.mapId === 'flat_stone';
-  const isSolo = Boolean(soloState?.active && matchInfo.roomId.startsWith('solo_'));
-  const showSoloEvent = isSolo && Boolean(soloState?.eventText) && performance.now() < (soloState?.eventUntil ?? 0);
   const [canFullscreen] = useState(() => isFullscreenSupported());
   const [isFullscreen, setIsFullscreen] = useState(() => isCurrentlyFullscreen());
 
@@ -66,37 +62,7 @@ export const GameHud: React.FC<GameHudProps> = ({
       <div className="w-full flex justify-between items-start gap-1.5 sm:gap-2">
         {isMatch ? (
           <div className="bg-stone-900/80 border border-stone-700/80 sm:border-2 rounded px-2 py-0.5 sm:px-3 sm:py-1 flex flex-col text-[10px] sm:text-xs md:text-sm font-bold shadow-lg">
-            {isSolo && soloState ? (
-              <>
-                <div className="flex items-center gap-2 text-stone-100 flex-wrap tabular-nums">
-                  <span className="text-amber-300">Onda {soloState.wave}</span>
-                  <span className="text-stone-500">·</span>
-                  <span>
-                    {soloState.phase === 'combat'
-                      ? `${soloState.enemiesRemaining} restante${soloState.enemiesRemaining === 1 ? '' : 's'}`
-                      : soloState.phase === 'prep'
-                        ? `Prepara ${Math.max(1, Math.ceil(soloState.timerRemainingMs / 1000))}s`
-                        : `Pausa ${Math.max(1, Math.ceil(soloState.timerRemainingMs / 1000))}s`}
-                  </span>
-                  <span className="text-stone-500">·</span>
-                  <span className="text-emerald-300">{soloState.score} pts</span>
-                  {soloState.combo >= 2 && (
-                    <>
-                      <span className="text-stone-500">·</span>
-                      <span className="text-amber-200">Combo x{Math.min(6, soloState.combo)}</span>
-                    </>
-                  )}
-                </div>
-                <div className="flex items-center gap-1.5 text-[9px] sm:text-[11px] font-normal leading-tight text-stone-300 tabular-nums">
-                  <img src="/textures/items/bed.png" alt="Cama" className="w-3 h-3 sm:w-3.5 sm:h-3.5 object-contain inline-block" style={{ imageRendering: 'pixelated' }} />
-                  <span className={matchInfo.redBed ? 'text-emerald-300 font-semibold' : 'text-rose-400 font-semibold'}>
-                    {matchInfo.redBed ? 'Cama Intacta' : 'Última Vida!'}
-                  </span>
-                  <span className="text-stone-500">·</span>
-                  <span>{soloState.kills} abates</span>
-                </div>
-              </>
-            ) : isFlatArena ? (
+            {isFlatArena ? (
               <div className="flex items-center gap-2 text-stone-200 flex-wrap">
                 <span className="text-amber-300">Round {matchInfo.roundNumber ?? 1}</span>
                 <span className="text-stone-500">•</span>
@@ -149,15 +115,13 @@ export const GameHud: React.FC<GameHudProps> = ({
                 </span>
               </div>
             )}
-            {!isSolo && (
-              <div className="text-stone-300 text-[9px] sm:text-[11px] font-normal leading-tight">
-                <span className="sm:hidden">Time: </span>
-                <span className="hidden sm:inline">Sua equipe: </span>
-                <strong className={matchInfo.myTeam === 'red' ? 'text-red-400' : 'text-blue-400'}>
-                  {matchInfo.myTeam === 'red' ? 'VERMELHO' : 'AZUL'}
-                </strong>
-              </div>
-            )}
+            <div className="text-stone-300 text-[9px] sm:text-[11px] font-normal leading-tight">
+              <span className="sm:hidden">Time: </span>
+              <span className="hidden sm:inline">Sua equipe: </span>
+              <strong className={matchInfo.myTeam === 'red' ? 'text-red-400' : 'text-blue-400'}>
+                {matchInfo.myTeam === 'red' ? 'VERMELHO' : 'AZUL'}
+              </strong>
+            </div>
           </div>
         ) : null}
 
@@ -195,7 +159,7 @@ export const GameHud: React.FC<GameHudProps> = ({
       </div>
 
       {/* Corner Report Button (unobstructed top-left below bed status) */}
-      {state === 'match' && !isSolo && onOpenReport && (
+      {state === 'match' && onOpenReport && (
         <button
           id="btn-open-report"
           type="button"
@@ -221,45 +185,6 @@ export const GameHud: React.FC<GameHudProps> = ({
             onOpenMailbox();
           }}
         />
-      )}
-
-      {/* Solo Wave Boss Bar & Event Banner */}
-      {isSolo && soloState && state === 'match' && soloState.bossAlive && soloState.bossMaxHp > 0 && (
-        <div className="absolute top-14 sm:top-4 left-1/2 -translate-x-1/2 w-[min(86vw,320px)] bg-stone-950/88 border border-amber-400/50 rounded-md px-3 py-1.5 shadow-xl pointer-events-none">
-          <div className="flex items-center justify-between text-[11px] font-bold text-amber-200 mb-1 tabular-nums">
-            <span className="truncate">{soloState.bossName || 'Titã'}</span>
-            <span>{Math.max(0, Math.ceil(soloState.bossHp))}/{soloState.bossMaxHp} HP</span>
-          </div>
-          <div className="h-2 w-full rounded bg-stone-800 overflow-hidden">
-            <div
-              className="h-full bg-gradient-to-r from-red-600 via-amber-500 to-amber-300 transition-[width] duration-100"
-              style={{ width: `${Math.max(0, Math.min(100, (soloState.bossHp / soloState.bossMaxHp) * 100))}%` }}
-            />
-          </div>
-        </div>
-      )}
-
-      {isSolo && soloState && state === 'match' && (showSoloEvent || soloState.phase === 'prep' || soloState.phase === 'intermission') && (
-        <div
-          className={`absolute left-1/2 -translate-x-1/2 bg-stone-950/86 border border-white/15 rounded-lg px-4 py-1.5 shadow-xl text-center pointer-events-none ${
-            soloState.bossAlive ? 'top-[6.25rem] sm:top-[4.5rem]' : 'top-20 sm:top-16'
-          }`}
-        >
-          <div className="text-xs sm:text-sm font-extrabold tracking-wide text-amber-200">
-            {showSoloEvent
-              ? soloState.eventText
-              : soloState.phase === 'prep'
-                ? `Onda ${soloState.wave} em ${Math.max(1, Math.ceil(soloState.timerRemainingMs / 1000))}s`
-                : `Próxima onda em ${Math.max(1, Math.ceil(soloState.timerRemainingMs / 1000))}s`}
-          </div>
-          {(soloState.phase === 'prep' || soloState.phase === 'intermission') && !showSoloEvent && (
-            <div className="text-[10px] sm:text-[11px] text-stone-300 mt-0.5">
-              {soloState.phase === 'prep'
-                ? 'Proteja a cama ou use a loja da base'
-                : 'Descanse, cure e melhore seus equipamentos'}
-            </div>
-          )}
-        </div>
       )}
 
       {/* 1v1 Round Transition Banner */}

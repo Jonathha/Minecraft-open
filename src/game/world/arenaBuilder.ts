@@ -28,10 +28,8 @@ export const ARENA_BARRIER_Z = 33;
 export function buildBedWarsArena(
   scene: THREE.Scene,
   world: VoxelWorld,
-  mapId: MapId = 'classic',
-  options?: { soloBridges?: boolean }
+  mapId: MapId = 'classic'
 ): ArenaLocations {
-  const soloBridges = Boolean(options?.soloBridges);
   const spec = getMapSpec(mapId);
 
   scene.background = new THREE.Color(mapId === 'flat_stone' ? 0x52a3e5 : 0x4b9de0);
@@ -116,39 +114,9 @@ export function buildBedWarsArena(
 
   // 2. Blue Base Island (Z = -22)
   buildIsland(0, 10, -22, 9, BlockType.BLUE_WOOL);
-  if (soloBridges) {
-    // Raider portal gate instead of an enemy bed in Solo Survival
-    for (let y = 11; y <= 14; y++) {
-      world.setBlock(-2, y, -25, BlockType.OBSIDIAN);
-      world.setBlock(2, y, -25, BlockType.OBSIDIAN);
-    }
-    for (let x = -2; x <= 2; x++) {
-      world.setBlock(x, 15, -25, BlockType.STONE_BRICKS);
-    }
-    world.setBlock(-3, 11, -25, BlockType.GLOWSTONE);
-    world.setBlock(3, 11, -25, BlockType.GLOWSTONE);
-
-    // Central 3-wide stone/wood sky-bridge connecting Red & Blue islands
-    for (let z = -14; z <= 14; z++) {
-      world.setBlock(0, 10, z, z % 3 === 0 ? BlockType.WOOD : BlockType.STONE_BRICKS);
-      world.setBlock(-1, 10, z, BlockType.COBBLESTONE);
-      world.setBlock(1, 10, z, BlockType.COBBLESTONE);
-    }
-    // Two flank lanes for multi-angle wave defense
-    for (let z = -16; z <= 16; z++) {
-      world.setBlock(-6, 10, z, z % 4 === 0 ? BlockType.STONE_BRICKS : BlockType.COBBLESTONE);
-      world.setBlock(6, 10, z, z % 4 === 0 ? BlockType.STONE_BRICKS : BlockType.COBBLESTONE);
-    }
-    // Subtle bridge lantern posts at midpoint
-    for (const x of [-2, 2]) {
-      world.setBlock(x, 10, 0, BlockType.STONE_BRICKS);
-      world.setBlock(x, 11, 0, BlockType.GLOWSTONE);
-    }
-  } else {
-    // Blue Bed
-    world.setBlock(0, 11, -25, BlockType.BED_BLUE);
-    world.setBlock(0, 11, -26, BlockType.BED_BLUE);
-  }
+  // Blue Bed
+  world.setBlock(0, 11, -25, BlockType.BED_BLUE);
+  world.setBlock(0, 11, -26, BlockType.BED_BLUE);
   // Blue Generator
   world.setBlock(0, 10, -20, BlockType.IRON_BLOCK);
   world.setBlock(0, 11, -20, BlockType.AIR);

@@ -17,27 +17,27 @@ export class NPCManager {
 
   public setupLobbyNPCs() {
     this.clear();
-    // NPC 1: 1v1 BedWars
+    // NPC 1: 1v1 BedWars (center north dais, facing spawn at 0, 0.51, 14)
     const npc1Model = createCharacterModel(0xb91c1c, 0x7f1d1d, '⚔️ 1v1 BedWars');
     npc1Model.userData.isSceneActor = true;
-    npc1Model.position.set(0, 1.5, -7);
+    npc1Model.position.set(0, 1.5, -10);
     npc1Model.rotation.y = 0;
     this.scene.add(npc1Model);
     this.npcs.push({ id: 'bedwars_1v1', model: npc1Model, position: npc1Model.position });
 
-    // NPC 2: Test Arena (Bot)
+    // NPC 2: Test Arena (Bot) (right pedestal, angled toward spawn)
     const npc2Model = createCharacterModel(0x059669, 0x065f46, '🧪 Arena de Testes (Bot)');
     npc2Model.userData.isSceneActor = true;
-    npc2Model.position.set(9, 1.5, -2);
-    npc2Model.rotation.y = -Math.PI / 3;
+    npc2Model.position.set(10, 1.5, -6);
+    npc2Model.rotation.y = Math.atan2(-10, 20);
     this.scene.add(npc2Model);
     this.npcs.push({ id: 'test_arena', model: npc2Model, position: npc2Model.position });
 
-    // NPC 3: Flat Stone Arena (Swords & Essentials 1v1)
+    // NPC 3: Flat Stone Arena (Swords & Essentials 1v1) (left pedestal, angled toward spawn)
     const npc3Model = createCharacterModel(0x475569, 0x1e293b, '🗡️ Arena Plana (1v1)');
     npc3Model.userData.isSceneActor = true;
-    npc3Model.position.set(-9, 1.5, -2);
-    npc3Model.rotation.y = Math.PI / 3;
+    npc3Model.position.set(-10, 1.5, -6);
+    npc3Model.rotation.y = Math.atan2(10, 20);
     this.scene.add(npc3Model);
     this.npcs.push({ id: 'flat_bedwars', model: npc3Model, position: npc3Model.position });
   }

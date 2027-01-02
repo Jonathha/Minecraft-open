@@ -243,8 +243,7 @@ export class MiningManager {
       }
     }
 
-    const isSolo = this.ctx.getMatchInfo().roomId.startsWith('solo_');
-    if (isFreeCam && this.ctx.network.isConnected && !isSolo) {
+    if (isFreeCam && this.ctx.network.isConnected) {
       const check = this.isBodyBreakValid(bp);
       if (!check.valid && (brokenType === BlockType.BED_RED || brokenType === BlockType.BED_BLUE)) {
         const bedTeam = brokenType === BlockType.BED_RED ? 'red' : 'blue';
@@ -261,9 +260,7 @@ export class MiningManager {
     if (brokenType === BlockType.BED_RED || brokenType === BlockType.BED_BLUE) {
       handleBedBreakEvent(this.ctx, bp, brokenType);
     } else {
-      if (!isSolo) {
-        this.ctx.network.sendBlockBreak({ x: bp.x, y: bp.y, z: bp.z });
-      }
+      this.ctx.network.sendBlockBreak({ x: bp.x, y: bp.y, z: bp.z });
       this.ctx.onRecordBlockBroken?.();
     }
     this.resetCurrentBlock();

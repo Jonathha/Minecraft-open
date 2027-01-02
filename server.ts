@@ -11,6 +11,7 @@ import { handleWsMessage, handleWsClose } from './server/wsMessageHandler';
 import { setReportAntiCheatProvider, tickReportSystem } from './server/reportAnalyzer';
 import { tickDisconnectedAndStalledPhysics } from './server/matchPhysicsTick';
 import { getLeaderboardSnapshot } from './server/rankStore';
+import { startKnockoutLoop } from './server/knockout/knockoutRoomManager';
 
 const app = express();
 const PORT = 3000;
@@ -23,6 +24,7 @@ setReportAntiCheatProvider((id) => antiCheat.getPlayerData(id));
 setInterval(checkMatchTimeouts, 2000);
 setInterval(tickMatchmaking, 250);
 setInterval(() => tickDisconnectedAndStalledPhysics(antiCheat), 100);
+startKnockoutLoop();
 setInterval(() => tickReportSystem(antiCheat, wss.clients), 1000);
 setInterval(() => {
   for (const client of wss.clients) {

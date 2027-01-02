@@ -12,6 +12,7 @@ import { requestGameFullscreen } from './utils/fullscreen';
 import { OpenWorldModal } from './components/OpenWorldModal';
 import { OpenWorldOverlay } from './components/OpenWorldOverlay';
 import { OW_CRAFT_RECIPES } from './game/openworld/blocks';
+import { KnockoutHud } from './components/knockout/KnockoutHud';
 
 type OWPreferences = { mouseSensitivity: number; effectVolume: number; cloudQuality: 'off' | 'fast' | 'fancy' };
 const OW_PREFERENCES_KEY = 'ow_preferences_v1';
@@ -36,6 +37,9 @@ export default function App({ initialWorld }: { initialWorld?: StartOpenWorldOpt
   const needsResumeAfterShopRef = useRef(false);
   const skipCanvasActionRef = useRef(false);
   const owPointerLockUnavailable = useRef(false);
+  const koPointerActiveRef = useRef(false);
+  const koLastPointerXRef = useRef(0);
+  const koLastPointerYRef = useRef(0);
 
   const [activeShop, setActiveShop] = useState<'item_shop' | 'upgrade_shop' | null>(null);
   const [banModalOpen, setBanModalOpen] = useState(false);
@@ -84,7 +88,7 @@ export default function App({ initialWorld }: { initialWorld?: StartOpenWorldOpt
     leaderboardTotalPlayers,
     leaderboardSelfPosition,
     lastMatchResult,
-    soloState,
+    knockoutState,
     openWorldState,
   } = useGameStateSync({
     canvasRef,
@@ -127,7 +131,10 @@ export default function App({ initialWorld }: { initialWorld?: StartOpenWorldOpt
     setOwPauseOpen(false);
   }, [owDead]);
 
-  const { rejectionCount } = useRejectionLogsListener(setLogsModalOpen, gameState !== 'openworld');
+  const { rejectionCount } = useRejectionLogsListener(
+    setLogsModalOpen,
+    gameState !== 'openworld' && gameState !== 'knockout'
+  );
   useGameInput({
     engineRef,
     canvasRef,
@@ -232,9 +239,15 @@ export default function App({ initialWorld }: { initialWorld?: StartOpenWorldOpt
     return () => window.removeEventListener('keydown', onOwKeyDown);
   }, [gameState, owInventoryOpen, owPauseOpen, owDead]);
 
-  const handleCanvasMouseDown = () => {
+  const handleCanvasMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const engine = engineRef.current;
     if (!engine || activeShop || gameState === 'menu' || gameState === 'ended' || gameState === 'replay' || banModalOpen || logsModalOpen || reportModalOpen || mailboxOpen || rankingOpen || owModalOpen || owInventoryOpen || owPauseOpen) return;
+    if (gameState === 'knockout') {
+      koPointerActiveRef.current = true;
+      koLastPointerXRef.current = e.clientX;
+      koLastPointerYRef.current = e.clientY;
+      return;
+    }
     if (!isMobile && document.pointerLockElement !== canvasRef.current) {
       if (gameState === 'openworld' && !owPointerLockUnavailable.current && typeof canvasRef.current?.requestPointerLock === 'function') {
         skipCanvasActionRef.current = true;
@@ -254,13 +267,45 @@ export default function App({ initialWorld }: { initialWorld?: StartOpenWorldOpt
     }
   };
 
-  const handleCanvasTouchStart = () => {
+  const handleCanvasMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    if (gameState !== 'knockout' || !koPointerActiveRef.current) return;
+    const engine = engineRef.current;
+    if (!engine) return;
+    const dx = e.clientX - koLastPointerXRef.current;
+    const dy = e.clientY - koLastPointerYRef.current;
+    koLastPointerXRef.current = e.clientX;
+    koLastPointerYRef.current = e.clientY;
+    engine.knockout.handleLookDrag(dx, dy);
+  };
+
+  const handleCanvasTouchStart = (e: React.TouchEvent<HTMLCanvasElement>) => {
+    if (gameState === 'knockout') {
+      const t = e.touches[0];
+      if (!t || !engineRef.current) return;
+      koPointerActiveRef.current = true;
+      koLastPointerXRef.current = t.clientX;
+      koLastPointerYRef.current = t.clientY;
+      return;
+    }
     if (isMobile && (gameState === 'lobby' || gameState === 'match')) {
       requestGameFullscreen();
     }
   };
 
-  const handleCanvasMouseUp = () => {};
+  const handleCanvasTouchMove = (e: React.TouchEvent<HTMLCanvasElement>) => {
+    if (gameState !== 'knockout' || !koPointerActiveRef.current) return;
+    const t = e.touches[0];
+    if (!t || !engineRef.current) return;
+    const dx = t.clientX - koLastPointerXRef.current;
+    const dy = t.clientY - koLastPointerYRef.current;
+    koLastPointerXRef.current = t.clientX;
+    koLastPointerYRef.current = t.clientY;
+    engineRef.current.knockout.handleLookDrag(dx, dy);
+  };
+
+  const handleCanvasMouseUp = () => {
+    koPointerActiveRef.current = false;
+  };
 
   const showMobileControls =
     isMobile &&
@@ -315,10 +360,16 @@ export default function App({ initialWorld }: { initialWorld?: StartOpenWorldOpt
         id="game-canvas"
         tabIndex={gameState === 'openworld' ? -1 : undefined}
         onMouseDown={handleCanvasMouseDown}
+        onMouseMove={handleCanvasMouseMove}
         onMouseUp={handleCanvasMouseUp}
+        onMouseLeave={handleCanvasMouseUp}
         onTouchStart={handleCanvasTouchStart}
+        onTouchMove={handleCanvasTouchMove}
+        onTouchEnd={handleCanvasMouseUp}
         onContextMenu={(e) => e.preventDefault()}
-        className={`w-full h-full block cursor-crosshair transition-opacity duration-200 ${
+        className={`w-full h-full block transition-opacity duration-200 ${
+          gameState === 'knockout' ? 'cursor-pointer touch-none' : 'cursor-crosshair'
+        } ${
           gameState === 'menu' ? 'opacity-0 pointer-events-none' : 'opacity-100'
         }`}
       />
@@ -341,9 +392,10 @@ export default function App({ initialWorld }: { initialWorld?: StartOpenWorldOpt
             if (isMobile) requestGameFullscreen();
             engineRef.current?.startMatch(`practice_${Date.now()}`, 'red', 'Alex (Bot)');
           }}
-          onPlaySolo={() => {
+          onPlayKnockout={(playerName) => {
             if (isMobile) requestGameFullscreen();
-            engineRef.current?.startSoloMode();
+            document.exitPointerLock?.();
+            engineRef.current?.startKnockout(playerName);
           }}
           onOpenWorld={() => setOwModalOpen(true)}
           mailboxUnreadCount={mailboxUnreadCount}
@@ -386,7 +438,50 @@ export default function App({ initialWorld }: { initialWorld?: StartOpenWorldOpt
           mailboxAnalyzingCount={mailboxAnalyzingCount}
           onOpenMailbox={handleOpenMailbox}
           isMobile={isMobile}
-          soloState={soloState}
+        />
+      )}
+
+      {gameState === 'knockout' && knockoutState && (
+        <KnockoutHud
+          state={knockoutState}
+          isMobile={isMobile}
+          onPowerChange={(p) => engineRef.current?.knockout.setPower(p)}
+          onLockAim={() => engineRef.current?.knockout.lockAim()}
+          onTogglePerspective={() => engineRef.current?.knockout.toggleViewPerspective()}
+          onSetCameraMode={(m) => engineRef.current?.knockout.setCameraMode(m)}
+          onCycleFollow={(dir) => engineRef.current?.knockout.cycleFollowTarget(dir)}
+          onSetArena={(arenaId) => engineRef.current?.knockout.setArena(arenaId)}
+          onMobileMove={(x, y) => engineRef.current?.knockout.setMobileMoveVector(x, y)}
+          onMobileJumpHeld={(held) => engineRef.current?.knockout.setTerraceJumpHeld(held)}
+          onMobileSneak={(s) => engineRef.current?.knockout.setMobileSneak(s)}
+          getTerracePos={() =>
+            engineRef.current?.knockout.getTerracePosition() ?? { x: 0, y: 6.4, z: 27.6, yaw: Math.PI }
+          }
+          onSetLocalArenaRoam={(enabled) =>
+            engineRef.current?.knockout.setLocalArenaRoam(enabled)
+          }
+          onSetLocalFlyEnabled={(enabled) =>
+            engineRef.current?.knockout.setLocalFlyEnabled(enabled)
+          }
+          onSetLocalAntiKbEnabled={(enabled) =>
+            engineRef.current?.knockout.setLocalAntiKbEnabled(enabled)
+          }
+          onSendCurrentTerracePos={() =>
+            engineRef.current?.knockout.sendCurrentTerracePosToServer()
+          }
+          onResetToTerrace={() =>
+            engineRef.current?.knockout.resetToTerrace()
+          }
+          onSendRawAcTest={(type, payload) =>
+            engineRef.current?.knockout.sendRawAcTest(type, payload)
+          }
+          onClearAcHistory={() => engineRef.current?.knockout.clearAcHistory()}
+          onRematch={() => engineRef.current?.knockout.requestRematch()}
+          onLeave={() => {
+            engineRef.current?.knockout.stop(true);
+            engineRef.current?.startMenu();
+            engineRef.current?.onSyncUI?.();
+          }}
         />
       )}
 
@@ -472,11 +567,6 @@ export default function App({ initialWorld }: { initialWorld?: StartOpenWorldOpt
         leaderboardSelfPosition={leaderboardSelfPosition}
         lastMatchResult={lastMatchResult}
         fallbackStats={gameState === 'ended' ? engineRef.current?.match.getFinalStatsSnapshot() ?? null : null}
-        soloState={soloState}
-        onRetrySolo={() => {
-          if (isMobile) requestGameFullscreen();
-          engineRef.current?.startSoloMode();
-        }}
         onOpenRanking={handleOpenRanking}
         onRefreshRanking={handleRefreshRanking}
       />

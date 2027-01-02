@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GameEngine } from '../gameEngine';
 import { BlockType, MapId, QueueMode, Team } from '../../types/game';
 import { sounds } from '../audio/soundManager';
-import { buildLobbyWorld } from '../world/lobbyBuilder';
+import { buildLobbyWorld, LOBBY_SPAWN_POS, LOBBY_SPAWN_YAW } from '../world/lobbyBuilder';
 import { buildBedWarsArena } from '../world/arenaBuilder';
 import { createCharacterModel } from '../graphics/characterModel';
 import { BotOpponent } from '../entities/botOpponent';
@@ -10,6 +10,7 @@ import { hasShopsOnMap, normalizeMapId, resolveMapIdForMode } from '../../shared
 
 export function clearEngineScene(engine: GameEngine) {
   if (engine.openWorld?.active) engine.openWorld.stop();
+  if (engine.knockout?.active) engine.knockout.stop(true);
   engine.match?.clearRespawnTimer();
   engine.aimbot?.reset();
   engine.player.setFreeCam(false);
@@ -30,7 +31,6 @@ export function clearEngineScene(engine: GameEngine) {
     engine.freeCamBodyMesh = null;
   }
   engine.bot = null;
-  engine.solo?.clear();
   engine.opponentHurtTimer = 0;
   engine.opponentSwingTimer = 0;
   engine.opponentLastMovedAt = 0;
@@ -73,7 +73,7 @@ export function enterEngineLobby(engine: GameEngine) {
   engine.npcs.setupLobbyNPCs();
   engine.applyQualityToActiveScene();
   engine.network.leaveMatch();
-  engine.player.teleport(new THREE.Vector3(0, 1, 8), Math.PI);
+  engine.player.teleport(LOBBY_SPAWN_POS.clone(), LOBBY_SPAWN_YAW);
   engine.onSyncUI?.();
 }
 
@@ -93,46 +93,21 @@ export function startEngineMatch(
   engine.state = 'match';
   clearEngineScene(engine);
 
-  const isSolo = roomId.startsWith('solo_');
   const isTestArena = roomId.startsWith('test_arena_');
   const isPractice = roomId.startsWith('practice_') || roomId.startsWith('rankedbot_');
   const resolvedMode: QueueMode = mode ?? 'classic';
-  const resolvedMapId: MapId = isSolo
-    ? 'classic'
-    : mapId
-      ? normalizeMapId(mapId)
-      : isTestArena
-        ? 'classic'
-        : resolveMapIdForMode(resolvedMode);
+  const resolvedMapId: MapId = mapId
+    ? normalizeMapId(mapId)
+    : isTestArena
+      ? 'classic'
+      : resolveMapIdForMode(resolvedMode);
 
-  engine.arenaLocs = buildBedWarsArena(engine.scene, engine.world, resolvedMapId, { soloBridges: isSolo });
+  engine.arenaLocs = buildBedWarsArena(engine.scene, engine.world, resolvedMapId);
   engine.resources.setLocations(engine.arenaLocs);
   engine.match.initMatch(roomId, myTeam, opponentName, resolvedMapId, resolvedMode, roundInfo);
   engine.resetMatchLoadout();
   const spawn = myTeam === 'red' ? engine.arenaLocs.redSpawn : engine.arenaLocs.blueSpawn;
   const oppSpawn = myTeam === 'red' ? engine.arenaLocs.blueSpawn : engine.arenaLocs.redSpawn;
-
-  if (isSolo) {
-    engine.network.leaveMatch();
-    engine.inventory.iron = 24;
-    engine.inventory.gold = 6;
-    engine.hotbar[3] = { id: 'wool', name: 'Lã Vermelha', type: 'block', blockType: BlockType.RED_WOOL, count: 32 };
-    engine.syncResourcesToHotbar();
-    engine.player.teleport(spawn, 0);
-    engine.match.activateSpawnShield(1500);
-    engine.solo.startRun();
-    if (hasShopsOnMap(resolvedMapId)) {
-      engine.npcs.setupArenaNPCs(
-        engine.arenaLocs.redShopPos,
-        engine.arenaLocs.blueShopPos,
-        engine.arenaLocs.redUpgradePos,
-        engine.arenaLocs.blueUpgradePos
-      );
-    }
-    engine.applyQualityToActiveScene();
-    engine.onSyncUI?.();
-    return;
-  }
 
   engine.network.sendMatchStart(roomId, { x: spawn.x, y: spawn.y, z: spawn.z }, resolvedMapId, resolvedMode);
   engine.player.teleport(spawn, myTeam === 'red' ? 0 : Math.PI);

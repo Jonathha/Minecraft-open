@@ -148,6 +148,22 @@ export class OpenWorldPhysics {
     for (const [bag, mesh] of this.bags) {
       if (position.distanceToSquared(mesh.position) > 2.25) continue;
       while (bag.items.length) {
+        const next = bag.items[0];
+        if (next.kind !== 'tool') {
+          for (let i = 0; i < slots.length && next.count > 0; i++) {
+            const existing = slots[i];
+            if (existing && existing.kind === next.kind && existing.id === next.id && existing.count < 64) {
+              const add = Math.min(64 - existing.count, next.count);
+              existing.count += add;
+              next.count -= add;
+              collected = true;
+            }
+          }
+          if (next.count <= 0) {
+            bag.items.shift();
+            continue;
+          }
+        }
         const index = slots.indexOf(null);
         if (index < 0) return collected;
         slots[index] = bag.items.shift()!;

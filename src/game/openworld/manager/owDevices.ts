@@ -52,7 +52,7 @@ export class WorldDevices {
     }
     return false;
   }
-  update(world: OpenWorldChunks, dt: number, player: Vector3, physics: OpenWorldPhysics, particles: BreakParticleSystem, damage: (amount: number) => void) {
+  update(world: OpenWorldChunks, dt: number, player: Vector3, physics: OpenWorldPhysics, particles: BreakParticleSystem, damage: (amount: number) => void, sneaking = false) {
     this.tick += dt;
     if (this.tick < .25) return;
     const step = this.tick;
@@ -66,7 +66,7 @@ export class WorldDevices {
       else this.crops.set(key, age);
     }
     this.burnCooldown -= step;
-    if (this.burnCooldown <= 0 && world.getBlockAtWorld(player.x, player.y - .08, player.z) === B.MAGMA) {
+    if (!sneaking && this.burnCooldown <= 0 && world.getBlockAtWorld(player.x, player.y - .08, player.z) === B.MAGMA) {
       this.burnCooldown = 1;
       damage(3);
     }

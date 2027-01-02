@@ -7,6 +7,9 @@ const B = BlockType;
 const CHERRY_LOG = 18 as BlockType;
 const CHERRY_LEAVES = 19 as BlockType;
 
+export const LOBBY_SPAWN_POS = new THREE.Vector3(0, 0.51, 14);
+export const LOBBY_SPAWN_YAW = 0; // -Z (North): faces straight toward the 3 NPCs and main portal
+
 function put(world: VoxelWorld, x: number, y: number, z: number, type: BlockType) {
   world.setBlock(Math.round(x), Math.round(y), Math.round(z), type);
 }
@@ -51,12 +54,25 @@ function fillDisc(world: VoxelWorld, cx: number, cz: number, radius: number, y: 
 }
 
 /**
- * Compact circular floating island (radius 30 instead of 54) inspired by classic
- * symmetrical BedWars hubs: stone-brick plaza, cardinal promenades, crisp rim parapet,
- * and a single-block-thick underside shell to stay light on mobile and PC.
+ * Checks whether (x, z) lies on one of the two subtle angled paths from the
+ * central courtyard toward the side NPC pedestals at (-10, -6) and (10, -6).
+ */
+function distanceToSegment(px: number, pz: number, ax: number, az: number, bx: number, bz: number): number {
+  const abx = bx - ax;
+  const abz = bz - az;
+  const lenSq = abx * abx + abz * abz;
+  if (lenSq < 1e-6) return Math.hypot(px - ax, pz - az);
+  const t = Math.max(0, Math.min(1, ((px - ax) * abx + (pz - az) * abz) / lenSq));
+  return Math.hypot(px - (ax + t * abx), pz - (az + t * abz));
+}
+
+/**
+ * Spacious circular floating sky-hub island (radius 34) with a calm, uncluttered
+ * central plaza, clean leading lines to all three NPCs, and lush open meadows
+ * around the outer perimeter.
  */
 function buildIslandBase(world: VoxelWorld) {
-  const radius = 30;
+  const radius = 34;
   for (let x = -radius; x <= radius; x++) {
     for (let z = -radius; z <= radius; z++) {
       const d = Math.hypot(x, z);
@@ -64,311 +80,295 @@ function buildIslandBase(world: VoxelWorld) {
 
       let surface: BlockType = B.GRASS;
 
-      // Subtle checkerboard stone-grass blend near outer rim & clean courtyard circles
-      if (d >= 27.2) {
+      // Clean stone rim framing the floating island edge
+      if (d >= 31.8) {
         surface = B.STONE_BRICKS;
-      } else if (d >= 26.0) {
+      } else if (d >= 30.8) {
         surface = B.COBBLESTONE;
-      } else if (d <= 2.3) {
-        surface = B.GOLD_BLOCK;
-      } else if (d <= 4.3) {
-        surface = (Math.abs(x) === Math.abs(z) || x === 0 || z === 0) ? B.STONE_BRICKS : B.WHITE_WOOL;
-      } else if (d <= 6.2) {
-        surface = B.STONE_BRICKS;
-      } else if (d <= 7.2) {
-        surface = B.WOOD;
-      } else if (Math.abs(x) <= 3 && z >= -18 && z <= 25) {
-        // Grand North-South avenue leading from spawn (0, 8) straight to the 1v1 BedWars portal
-        const ax = Math.abs(x);
-        if (ax === 3) surface = B.STONE_BRICKS;
-        else if (ax === 2) surface = B.COBBLESTONE;
-        else if (ax === 0 && (z % 4 === 0) && z >= -10 && z <= 20) surface = B.GLOWSTONE;
-        else surface = (Math.abs(z) % 3 === 0 && ax === 1) ? B.STONE : B.WOOD;
-      } else if (Math.abs(z) <= 2 && Math.abs(x) <= 25) {
-        // Symmetrical East-West promenade
-        const az = Math.abs(z);
-        if (az === 2) surface = B.STONE_BRICKS;
-        else if (az === 0 && Math.abs(x) % 5 === 0 && Math.abs(x) >= 10 && Math.abs(x) <= 20) surface = B.GLOWSTONE;
-        else surface = B.WOOD;
-      } else if (Math.abs(Math.abs(x) - Math.abs(z)) <= 1 && d >= 7.5 && d <= 21) {
-        // Clean diagonal stone accents tying the 4 quadrants to the central compass
-        surface = (Math.abs(x) === Math.abs(z)) ? B.STONE : B.COBBLESTONE;
+      } else {
+        // Grand central plaza centered midway between spawn (0, 14) and main NPC (0, -10)
+        const dPlaza = Math.hypot(x, z - 3);
+        // Diagonal walkways from central plaza to left (-10, -6) and right (10, -6) NPC pedestals
+        const dLeftPath = distanceToSegment(x, z, -3, 3, -10, -5);
+        const dRightPath = distanceToSegment(x, z, 3, 3, 10, -5);
+        // Wide East-West horizon promenade
+        const onEWPromenade = Math.abs(z - 4) <= 2 && Math.abs(x) <= 28;
+        // Grand unobstructed North-South avenue from south overlook (z=24) to main portal (z=-19)
+        const onNSAvenue = Math.abs(x) <= 3 && z >= -20 && z <= 25;
+
+        if (dPlaza <= 7.2) {
+          if (dPlaza <= 1.6) surface = B.WHITE_WOOL;
+          else if (dPlaza <= 5.8) surface = (Math.abs(x) === Math.abs(z - 3) || x === 0 || z === 3) ? B.STONE_BRICKS : B.WHITE_WOOL;
+          else surface = B.STONE_BRICKS;
+        } else if (onNSAvenue) {
+          const ax = Math.abs(x);
+          if (ax === 3) surface = B.STONE_BRICKS;
+          else if (ax === 0 && z >= -4 && z <= 10 && z % 5 === 0) surface = B.GLOWSTONE;
+          else surface = B.WOOD;
+        } else if (dLeftPath <= 2.1 || dRightPath <= 2.1) {
+          const dp = Math.min(dLeftPath, dRightPath);
+          surface = dp > 1.25 ? B.STONE_BRICKS : B.WOOD;
+        } else if (onEWPromenade) {
+          const az = Math.abs(z - 4);
+          if (az === 2) surface = B.STONE_BRICKS;
+          else if (az === 0 && Math.abs(x) % 8 === 0 && Math.abs(x) >= 16) surface = B.GLOWSTONE;
+          else surface = B.WOOD;
+        } else if (Math.hypot(x, z + 10) <= 6.2) {
+          // Clean paved sanctuary floor beneath and around the main 1v1 dais
+          surface = B.STONE_BRICKS;
+        } else if (Math.hypot(x + 10, z + 6) <= 4.6 || Math.hypot(x - 10, z + 6) <= 4.6) {
+          // Clean apron framing side NPC pedestals
+          surface = B.STONE_BRICKS;
+        }
       }
 
       put(world, x, 0, z, surface);
 
-      // Single stepped underside layer per column (minimal geometry, solid silhouette)
-      const shellY = d < 9 ? -5 : d < 18 ? -3 : d < 25 ? -2 : -1;
-      const shellType = d < 9 ? B.OBSIDIAN : d < 22 ? B.STONE : B.DIRT;
+      // Clean sculpted single-layer underside shell for a grounded floating-island silhouette
+      const shellY = d < 10 ? -6 : d < 20 ? -4 : d < 28 ? -2 : -1;
+      const shellType = d < 10 ? B.OBSIDIAN : d < 24 ? B.STONE : B.DIRT;
       put(world, x, shellY, z, shellType);
     }
   }
 
-  // Low perimeter parapet with periodic pillars & warm lanterns so players can't easily fall off
+  // Calm low perimeter rim with 8 widely spaced lantern piers (leaving open sky horizons)
   for (let i = 0; i < 64; i++) {
     const angle = (i / 64) * Math.PI * 2;
-    const rx = Math.round(Math.cos(angle) * 29);
-    const rz = Math.round(Math.sin(angle) * 29);
+    const rx = Math.round(Math.cos(angle) * 33);
+    const rz = Math.round(Math.sin(angle) * 33);
     if (world.getBlock(rx, 0, rz) === B.AIR) continue;
-    put(world, rx, 1, rz, i % 4 === 0 ? B.STONE_BRICKS : B.COBBLESTONE);
-    if (i % 8 === 0) {
-      put(world, rx, 2, rz, B.STONE_BRICKS);
+    // Skip direct cardinal sightlines so horizon views stay open
+    const isCardinalGap = i % 16 === 0 || i % 16 === 1 || i % 16 === 15;
+    if (!isCardinalGap) {
+      put(world, rx, 1, rz, B.COBBLESTONE);
+    }
+    if (i % 8 === 4) {
+      put(world, rx, 1, rz, B.STONE_BRICKS);
+      put(world, rx, 2, rz, B.WOOD);
       put(world, rx, 3, rz, B.GLOWSTONE);
-      put(world, rx, 4, rz, B.WOOD);
+      put(world, rx, 4, rz, B.STONE_BRICKS);
     }
   }
 }
 
 /**
- * Recessed central plaza detailing and welcoming spawn emblem at (0, 0, 8).
+ * Flush circular spawn medallion at (0, 0, 14) with zero vertical blocks nearby,
+ * guaranteeing an unobstructed forward sightline down the avenue toward all 3 NPCs.
  */
-function buildSpawnPlaza(world: VoxelWorld) {
-  // Subtle compass glow inlays around spawn center (0, 0, 0)
-  for (const [gx, gz] of [[0, -5], [0, 5], [-5, 0], [5, 0]] as const) {
-    put(world, gx, 0, gz, B.GLOWSTONE);
-  }
-
-  // Spawn pad emblem at (0, 0, 8) — completely flat for smooth spawn landing
-  fillDisc(world, 0, 8, 2, 0, B.WHITE_WOOL);
-  put(world, 0, 0, 8, B.GOLD_BLOCK);
-  for (const [ox, oz] of [[-2, 0], [2, 0], [0, -2], [0, 2]] as const) {
-    put(world, ox, 0, 8 + oz, B.STONE_BRICKS);
-  }
-
-  // Low flanking garden hedges lining the North avenue toward the 1v1 shrine
-  for (const side of [-1, 1]) {
-    for (let z = 3; z <= 5; z++) {
-      put(world, side * 4, 1, z, B.LEAVES);
-    }
-    put(world, side * 4, 1, 2, B.STONE_BRICKS);
-    put(world, side * 4, 2, 2, B.WOOD);
-    put(world, side * 4, 3, 2, B.GLOWSTONE);
-    put(world, side * 4, 4, 2, B.WOOD);
-  }
+function buildSpawnMedallion(world: VoxelWorld) {
+  fillDisc(world, 0, 14, 3, 0, B.STONE_BRICKS);
+  fillDisc(world, 0, 14, 2, 0, B.WHITE_WOOL);
+  put(world, 0, 0, 14, B.GOLD_BLOCK);
+  // Subtle forward-pointing compass markers aligned toward -Z (North)
+  put(world, 0, 0, 11, B.GLOWSTONE);
+  put(world, 0, 0, 17, B.STONE_BRICKS);
+  put(world, -3, 0, 14, B.STONE_BRICKS);
+  put(world, 3, 0, 14, B.STONE_BRICKS);
 }
 
 /**
- * Classic medieval BedWars hub lamppost: stone base, wooden post, glowstone lantern, cap.
- */
-function buildLampPost(world: VoxelWorld, x: number, z: number) {
-  put(world, x, 1, z, B.STONE_BRICKS);
-  put(world, x, 2, z, B.WOOD);
-  put(world, x, 3, z, B.WOOD);
-  put(world, x, 4, z, B.GLOWSTONE);
-  put(world, x, 5, z, B.STONE_BRICKS);
-}
-
-/**
- * Grand 3D arched sanctuary for the main 1v1 BedWars NPC at (0, 1.5, -7).
- * Replaces the flat black obsidian slab with real depth, pillars, stepped roof, and warm lighting.
+ * Main North sanctuary for the 1v1 BedWars NPC at (0, 1.5, -10).
+ * The raised dais sits comfortably ahead of spawn (24 blocks), and the grand
+ * portal arch sits behind the NPC (z = -17..-19) with generous breathing space.
  */
 function buildMainPortalShrine(world: VoxelWorld) {
-  // Grounded raised dais for NPC (0, 1.5, -7) — top surface at y = 1.5
+  // Raised dais (top surface y = 1.5) centered at (0, 1, -10)
   for (let x = -4; x <= 4; x++) {
-    for (let z = -10; z <= -5; z++) {
-      if (Math.abs(x) === 4 && (z === -5 || z === -10)) continue;
+    for (let z = -12; z <= -8; z++) {
+      if (Math.abs(x) === 4 && (z === -12 || z === -8)) continue;
       put(world, x, 1, z, B.STONE_BRICKS);
     }
   }
   for (let x = -2; x <= 2; x++) {
-    for (let z = -8; z <= -6; z++) {
+    for (let z = -11; z <= -9; z++) {
       put(world, x, 1, z, B.WOOD);
     }
   }
-  put(world, 0, 1, -7, B.GOLD_BLOCK);
-  // Wide front approach step flush with y = 0 avenue
-  for (let x = -2; x <= 2; x++) {
-    put(world, x, 0, -4, B.STONE_BRICKS);
-  }
+  put(world, 0, 1, -10, B.GOLD_BLOCK);
 
-  // Side accent plinths with BedWars Red vs Blue wool banners flanking the NPC
-  for (const [side, wool] of [[-1, B.RED_WOOL], [1, B.BLUE_WOOL]] as const) {
-    put(world, side * 4, 1, -6, B.STONE_BRICKS);
-    put(world, side * 4, 2, -6, B.WOOD);
-    put(world, side * 4, 3, -6, B.GLOWSTONE);
-    put(world, side * 4, 4, -6, B.STONE_BRICKS);
+  // Subtle recessed glow strips flanking the front approach (completely flat)
+  put(world, -3, 0, -7, B.GLOWSTONE);
+  put(world, 3, 0, -7, B.GLOWSTONE);
 
-    // Subtle Red/Blue banner pillar on outer flanks
-    for (let y = 1; y <= 6; y++) put(world, side * 5, y, -11, B.STONE_BRICKS);
-    put(world, side * 5, 3, -10, wool);
-    put(world, side * 5, 4, -10, wool);
-    put(world, side * 5, 5, -10, wool);
-    put(world, side * 5, 7, -11, B.WOOD);
-  }
-
-  // Grand 3D arched portal frame centered at z = -12..-14
-  for (let y = 1; y <= 9; y++) {
-    const colType = y === 1 || y === 5 || y === 9 ? B.STONE_BRICKS : B.WOOD;
-    // Outer double-thick pillars for architectural depth
-    put(world, -4, y, -11, colType);
-    put(world, 4, y, -11, colType);
-    put(world, -4, y, -13, B.STONE_BRICKS);
-    put(world, 4, y, -13, B.STONE_BRICKS);
-    // Inner obsidian rim framing the glowing blue/red BedWars core
-    if (y <= 8) {
-      put(world, -3, y, -12, B.OBSIDIAN);
-      put(world, 3, y, -12, B.OBSIDIAN);
+  // Grand arched BedWars portal set well behind the NPC at z = -17..-19
+  for (let y = 1; y <= 10; y++) {
+    const colType = (y === 1 || y === 5 || y === 10) ? B.STONE_BRICKS : B.WOOD;
+    put(world, -5, y, -17, colType);
+    put(world, 5, y, -17, colType);
+    put(world, -5, y, -19, B.STONE_BRICKS);
+    put(world, 5, y, -19, B.STONE_BRICKS);
+    if (y <= 9) {
+      put(world, -4, y, -18, B.OBSIDIAN);
+      put(world, 4, y, -18, B.OBSIDIAN);
     }
   }
 
   // Concealed warm lighting inside portal columns
-  put(world, -4, 4, -12, B.GLOWSTONE);
-  put(world, 4, 4, -12, B.GLOWSTONE);
-  put(world, -4, 7, -12, B.GLOWSTONE);
-  put(world, 4, 7, -12, B.GLOWSTONE);
+  put(world, -5, 4, -18, B.GLOWSTONE);
+  put(world, 5, 4, -18, B.GLOWSTONE);
+  put(world, -5, 8, -18, B.GLOWSTONE);
+  put(world, 5, 8, -18, B.GLOWSTONE);
 
-  // Recessed BedWars portal backdrop (blue & red team clash motif, zero flat slab look)
-  for (let x = -2; x <= 2; x++) {
-    for (let y = 1; y <= 7; y++) {
+  // Clean Red vs Blue team emblem recessed inside the portal arch
+  for (let x = -3; x <= 3; x++) {
+    for (let y = 1; y <= 8; y++) {
       let core: BlockType = B.BLUE_WOOL;
       if (x < 0) core = B.RED_WOOL;
-      else if (x === 0) core = y === 4 ? B.GOLD_BLOCK : B.WHITE_WOOL;
-      put(world, x, y, -13, core);
+      else if (x === 0) core = y === 5 ? B.GOLD_BLOCK : B.WHITE_WOOL;
+      put(world, x, y, -19, core);
     }
   }
-  // Obsidian inner threshold & crown
-  for (let x = -3; x <= 3; x++) {
-    put(world, x, 8, -12, B.OBSIDIAN);
+
+  // Obsidian inner crown & stepped medieval arch roof
+  for (let x = -4; x <= 4; x++) {
+    put(world, x, 9, -18, B.OBSIDIAN);
   }
-  // Stepped medieval arch roof with gold keystone
-  for (let x = -5; x <= 5; x++) {
+  for (let x = -6; x <= 6; x++) {
     const ax = Math.abs(x);
-    put(world, x, 9, -11, ax === 0 ? B.GOLD_BLOCK : B.STONE_BRICKS);
-    put(world, x, 9, -13, ax === 0 ? B.GOLD_BLOCK : B.STONE_BRICKS);
-    if (ax <= 4) {
-      put(world, x, 10, -12, ax === 0 ? B.GOLD_BLOCK : B.WOOD);
-    }
-    if (ax <= 2) {
-      put(world, x, 11, -12, B.BRICKS);
-    }
+    put(world, x, 10, -17, ax === 0 ? B.GOLD_BLOCK : B.STONE_BRICKS);
+    put(world, x, 10, -19, ax === 0 ? B.GOLD_BLOCK : B.STONE_BRICKS);
+    if (ax <= 5) put(world, x, 11, -18, ax === 0 ? B.GOLD_BLOCK : B.WOOD);
+    if (ax <= 3) put(world, x, 12, -18, B.BRICKS);
   }
-  put(world, 0, 12, -12, B.GOLD_BLOCK);
-  put(world, 0, 13, -12, B.GLOWSTONE);
+  put(world, 0, 13, -18, B.GOLD_BLOCK);
+  put(world, 0, 14, -18, B.GLOWSTONE);
+
+  // Flanking Red & Blue banner piers well outside the central corridor
+  for (const [side, wool] of [[-1, B.RED_WOOL], [1, B.BLUE_WOOL]] as const) {
+    const bx = side * 8;
+    for (let y = 1; y <= 6; y++) put(world, bx, y, -16, B.STONE_BRICKS);
+    put(world, bx, 3, -15, wool);
+    put(world, bx, 4, -15, wool);
+    put(world, bx, 5, -15, wool);
+    put(world, bx, 7, -16, B.GLOWSTONE);
+    put(world, bx, 8, -16, B.WOOD);
+  }
 }
 
 /**
- * Symmetrical arched side shrine for Test Arena (right) and Flat Stone 1v1 (left).
- * NPCs stand flush at y = 1.5 on top of their y = 1 pedestal block.
+ * Clean, open side shrine for Flat Arena (left: -10, -6) and Test Arena (right: 10, -6).
+ * The pedestal sits in open space facing spawn; the slim decorative arch stands strictly
+ * behind the NPC (z = -11..-13) so nothing crowds the spawn sightline.
  */
 function buildSideShrine(
   world: VoxelWorld,
   cx: number,
   cz: number,
-  side: -1 | 1,
   centerBlock: BlockType,
-  accentBlock: BlockType,
-  roofBlock: BlockType
+  accentBlock: BlockType
 ) {
-  // Raised y = 1 pedestal directly under the NPC at (cx, 1.5, cz)
-  fillBox(world, cx - 2, 1, cz - 2, cx + 2, 1, cz + 2, B.STONE_BRICKS);
-  put(world, cx - 2, 1, cz - 2, B.COBBLESTONE);
-  put(world, cx + 2, 1, cz - 2, B.COBBLESTONE);
-  put(world, cx - 2, 1, cz + 2, B.COBBLESTONE);
-  put(world, cx + 2, 1, cz + 2, B.COBBLESTONE);
+  // Chamfered 5x5 pedestal (top surface y = 1.5)
+  for (let dx = -2; dx <= 2; dx++) {
+    for (let dz = -2; dz <= 2; dz++) {
+      if (Math.abs(dx) === 2 && Math.abs(dz) === 2) continue;
+      put(world, cx + dx, 1, cz + dz, B.STONE_BRICKS);
+    }
+  }
   put(world, cx, 1, cz, centerBlock);
+  // Subtle recessed glow markers on front corners (flat on y = 0)
+  put(world, cx - 2, 0, cz + 2, B.GLOWSTONE);
+  put(world, cx + 2, 0, cz + 2, B.GLOWSTONE);
 
-  // Subtle side walkway connecting back toward central avenue
-  for (let i = 1; i <= 3; i++) {
-    put(world, cx - side * (2 + i), 0, cz, B.WOOD);
+  // Airy twin-pillar archway placed strictly behind the NPC (cz - 5 .. cz - 6)
+  const backZ = cz - 5;
+  for (const dx of [-2, 2]) {
+    put(world, cx + dx, 1, backZ, B.STONE_BRICKS);
+    for (let y = 2; y <= 5; y++) put(world, cx + dx, y, backZ, B.WOOD);
+    put(world, cx + dx, 6, backZ, B.STONE_BRICKS);
   }
 
-  // Open 3D gazebo-arch positioned behind the NPC (shifted outward & north so spawn sightline stays clean)
-  const backX = cx + side * 3;
-  const backZ = cz - 3;
-
-  // Four corner timber + stone-brick pillars
-  const pillars: [number, number][] = [
-    [backX - side, backZ + 3],
-    [backX + side, backZ + 3],
-    [backX - side, backZ - 1],
-    [backX + side, backZ - 1],
-  ];
-  for (const [px, pz] of pillars) {
-    put(world, px, 1, pz, B.STONE_BRICKS);
-    for (let y = 2; y <= 5; y++) put(world, px, y, pz, B.WOOD);
-    put(world, px, 6, pz, B.STONE_BRICKS);
-  }
-
-  // Recessed themed backdrop wall (small, framed, not a giant flat box)
+  // Slim recessed themed crest panel behind the arch
   for (let y = 1; y <= 5; y++) {
-    for (let dz = 0; dz <= 2; dz++) {
-      const z = backZ + dz;
-      const isTrim = y === 1 || y === 5;
-      put(world, backX + side, y, z, isTrim ? B.STONE_BRICKS : (dz === 1 && y === 3 ? B.GLOWSTONE : accentBlock));
+    for (let dx = -1; dx <= 1; dx++) {
+      const isFrame = y === 1 || y === 5;
+      const isCenterGlow = dx === 0 && y === 3;
+      put(world, cx + dx, y, backZ - 1, isFrame ? B.STONE_BRICKS : isCenterGlow ? B.GLOWSTONE : accentBlock);
     }
   }
 
-  // Stepped overhanging roof cap
-  for (let ox = -1; ox <= 1; ox++) {
-    for (let oz = -1; oz <= 3; oz++) {
-      put(world, backX + side * ox, 6, backZ + oz, roofBlock);
-    }
+  // Clean overhanging stepped cap
+  for (let dx = -3; dx <= 3; dx++) {
+    put(world, cx + dx, 6, backZ, B.WOOD);
+    put(world, cx + dx, 6, backZ - 1, B.STONE_BRICKS);
   }
-  for (let oz = 0; oz <= 2; oz++) {
-    put(world, backX, 7, backZ + oz, B.STONE_BRICKS);
+  for (let dx = -1; dx <= 1; dx++) {
+    put(world, cx + dx, 7, backZ - 1, B.STONE_BRICKS);
   }
-  put(world, backX, 8, backZ + 1, accentBlock);
-
-  // Warm flanking lantern post on the outer corner so spawn sightlines stay completely open
-  const lampX = cx + side * 2;
-  const lampZ = cz + 2;
-  put(world, lampX, 1, lampZ, B.STONE_BRICKS);
-  put(world, lampX, 2, lampZ, B.WOOD);
-  put(world, lampX, 3, lampZ, B.GLOWSTONE);
-  put(world, lampX, 4, lampZ, B.STONE_BRICKS);
+  put(world, cx, 8, backZ - 1, accentBlock);
 }
 
 /**
- * Compact framing watchtower placed behind the side shrines to build a classic hub skyline.
+ * Slender distant corner lookout towers framing the outer north-west and north-east
+ * skyline well away from the central courtyard and NPC sightlines.
  */
 function buildFramingTower(world: VoxelWorld, cx: number, cz: number) {
   fillBox(world, cx - 2, 1, cz - 2, cx + 2, 1, cz + 2, B.STONE_BRICKS);
-  for (let y = 2; y <= 8; y++) {
-    const isBand = y === 5 || y === 8;
+  for (let y = 2; y <= 10; y++) {
+    const isBand = y === 6 || y === 10;
     for (const [dx, dz] of [[-2, -2], [2, -2], [-2, 2], [2, 2]] as const) {
       put(world, cx + dx, y, cz + dz, isBand ? B.STONE_BRICKS : B.WOOD);
     }
     for (let i = -1; i <= 1; i++) {
-      const wallType = isBand ? B.STONE_BRICKS : (y === 4 && i === 0 ? B.GLOWSTONE : B.BRICKS);
+      const wallType = isBand ? B.STONE_BRICKS : (y === 5 && i === 0 ? B.GLOWSTONE : B.BRICKS);
       put(world, cx + i, y, cz - 2, wallType);
       put(world, cx + i, y, cz + 2, wallType);
       put(world, cx - 2, y, cz + i, wallType);
       put(world, cx + 2, y, cz + i, wallType);
     }
   }
-  // Overhanging peaked roof
   for (let dx = -3; dx <= 3; dx++) {
     for (let dz = -3; dz <= 3; dz++) {
-      const edge = Math.abs(dx) === 3 || Math.abs(dz) === 3;
-      if (edge) put(world, cx + dx, 9, cz + dz, B.WOOD);
+      if (Math.abs(dx) === 3 || Math.abs(dz) === 3) {
+        put(world, cx + dx, 11, cz + dz, B.WOOD);
+      }
     }
   }
-  fillBox(world, cx - 2, 9, cz - 2, cx + 2, 9, cz + 2, B.BRICKS);
-  fillBox(world, cx - 1, 10, cz - 1, cx + 1, 10, cz + 1, B.BRICKS);
-  put(world, cx, 11, cz, B.STONE_BRICKS);
-  put(world, cx, 12, cz, B.GLOWSTONE);
+  fillBox(world, cx - 2, 11, cz - 2, cx + 2, 11, cz + 2, B.BRICKS);
+  fillBox(world, cx - 1, 12, cz - 1, cx + 1, 12, cz + 1, B.BRICKS);
+  put(world, cx, 13, cz, B.STONE_BRICKS);
+  put(world, cx, 14, cz, B.GLOWSTONE);
 }
 
 /**
- * Welcoming south gateway behind spawn so turning around looks finished and balanced.
+ * Airy South Overlook Arch positioned well behind spawn (z = 25) so turning around
+ * frames the open sky horizon without crowding the spawn pad.
  */
-function buildSouthArch(world: VoxelWorld) {
+function buildSouthOverlook(world: VoxelWorld) {
   for (const side of [-1, 1]) {
-    const x = side * 3;
-    put(world, x, 1, 17, B.STONE_BRICKS);
-    put(world, x, 2, 17, B.WOOD);
-    put(world, x, 3, 17, B.WOOD);
-    put(world, x, 4, 17, B.GLOWSTONE);
-    put(world, x, 5, 17, B.STONE_BRICKS);
+    const x = side * 4;
+    put(world, x, 1, 25, B.STONE_BRICKS);
+    put(world, x, 2, 25, B.WOOD);
+    put(world, x, 3, 25, B.WOOD);
+    put(world, x, 4, 25, B.GLOWSTONE);
+    put(world, x, 5, 25, B.STONE_BRICKS);
   }
-  for (let x = -3; x <= 3; x++) {
-    put(world, x, 5, 17, Math.abs(x) === 0 ? B.GOLD_BLOCK : B.WOOD);
-    if (Math.abs(x) <= 2) put(world, x, 6, 17, B.STONE_BRICKS);
+  for (let x = -4; x <= 4; x++) {
+    put(world, x, 5, 25, x === 0 ? B.GOLD_BLOCK : B.WOOD);
+    if (Math.abs(x) <= 3) put(world, x, 6, 25, B.STONE_BRICKS);
   }
 }
 
 /**
- * Stylized branching tree (cherry or oak) using existing block types only.
+ * Symmetrical East & West panoramic overlook platforms along the outer island edge.
+ */
+function buildSideOverlooks(world: VoxelWorld) {
+  for (const side of [-1, 1]) {
+    const ex = side * 29;
+    const x0 = Math.min(ex - side, ex + side);
+    const x1 = Math.max(ex - side, ex + side);
+    fillBox(world, x0, 0, 2, x1, 0, 6, B.STONE_BRICKS);
+    for (const z of [2, 6]) {
+      put(world, ex + side, 1, z, B.STONE_BRICKS);
+      put(world, ex + side, 2, z, B.WOOD);
+      put(world, ex + side, 3, z, B.GLOWSTONE);
+      put(world, ex + side, 4, z, B.STONE_BRICKS);
+    }
+  }
+}
+
+/**
+ * Stylized branching tree (cherry or oak) placed strictly in outer quiet quadrants
+ * to frame the horizon without obstructing any NPC or spawn sightline.
  */
 function buildStylizedTree(
   world: VoxelWorld,
@@ -379,24 +379,20 @@ function buildStylizedTree(
   height = 5,
   canopyRadius = 3
 ) {
-  // Subtle grassy mound base roots
   putIfAir(world, tx, 0, tz, B.DIRT);
   for (let y = 1; y <= height; y++) {
     put(world, tx, y, tz, logType);
   }
-  // Short lateral branches for organic silhouette
   put(world, tx + 1, height - 1, tz, logType);
   put(world, tx - 1, height - 1, tz, logType);
   put(world, tx, height - 1, tz + 1, logType);
   put(world, tx, height - 1, tz - 1, logType);
 
-  // Layered dome canopy
   for (let dy = -1; dy <= 2; dy++) {
     const r = dy === 2 ? Math.max(1, canopyRadius - 2) : dy === 1 ? canopyRadius - 1 : canopyRadius;
     for (let dx = -r; dx <= r; dx++) {
       for (let dz = -r; dz <= r; dz++) {
         if (Math.hypot(dx, dz) <= r + 0.3) {
-          // Slight natural rounding at outer corners
           if (Math.abs(dx) === r && Math.abs(dz) === r && dy <= 0) continue;
           putIfAir(world, tx + dx, height + dy, tz + dz, leafType);
         }
@@ -405,91 +401,31 @@ function buildStylizedTree(
   }
 }
 
-/**
- * Subtle fallen cherry petal accents on grass quadrants (deterministic pattern, zero flicker).
- */
-function buildGardenDetails(world: VoxelWorld) {
-  const petalSpots: [number, number][] = [
-    [-11, 10], [-14, 15], [-18, 9], [-9, 16], [-19, 14],
-    [11, 10], [14, 15], [18, 9], [9, 16], [19, 14],
-    [-16, -9], [-19, -5], [16, -9], [19, -5],
-    [-13, 6], [13, 6], [-21, 10], [21, 10],
-  ];
-  for (const [px, pz] of petalSpots) {
-    if (world.getBlock(px, 0, pz) === B.GRASS && world.getBlock(px, 1, pz) === B.AIR) {
-      put(world, px, 1, pz, CHERRY_LEAVES);
-    }
-  }
-
-  // Low courtyard bushes flanking the garden paths
-  const bushes: [number, number][] = [
-    [-8, 6], [8, 6], [-8, 12], [8, 12],
-    [-12, 3], [12, 3], [-12, -3], [12, -3],
-    [-5, 16], [5, 16],
-  ];
-  for (const [bx, bz] of bushes) {
-    putIfAir(world, bx, 1, bz, B.LEAVES);
-  }
-}
-
-/**
- * Compact optional East parkour trail rising toward a small glowing reward platform.
- */
-function buildCompactParkour(world: VoxelWorld) {
-  const steps: [number, number, number, BlockType][] = [
-    [18, 1, 8, B.STONE_BRICKS],
-    [20, 2, 10, B.WOOD],
-    [22, 3, 12, B.STONE_BRICKS],
-    [23, 4, 15, B.GOLD_BLOCK],
-    [21, 5, 17, B.WOOD],
-    [18, 6, 18, B.DIAMOND_BLOCK],
-  ];
-  for (const [x, y, z, type] of steps) {
-    put(world, x, y, z, type);
-  }
-  // Small glowing reward pad at end of trail
-  put(world, 18, 5, 18, B.GLOWSTONE);
-}
-
 export function buildLobbyWorld(scene: THREE.Scene, world: VoxelWorld) {
   buildLobbyLights(scene);
   buildIslandBase(world);
-  buildSpawnPlaza(world);
+  buildSpawnMedallion(world);
 
-  // Three cohesive 3D arched shrines aligned to the lobby NPC positions in npcManager.ts
+  // Three well-separated mode sanctuaries forming a clear arc directly in front of spawn (0, 0.51, 14)
   buildMainPortalShrine(world);
-  buildSideShrine(world, 9, -2, 1, B.DIAMOND_BLOCK, B.EMERALD_BLOCK, B.WOOD);
-  buildSideShrine(world, -9, -2, -1, B.IRON_BLOCK, B.STONE_BRICKS, B.WOOD);
+  buildSideShrine(world, 10, -6, B.DIAMOND_BLOCK, B.EMERALD_BLOCK);
+  buildSideShrine(world, -10, -6, B.IRON_BLOCK, B.STONE_BRICKS);
 
-  // Symmetrical medieval framing towers behind the side shrines
-  buildFramingTower(world, -14, -17);
-  buildFramingTower(world, 14, -17);
+  // Distant outer-perimeter framing towers (far outside sightlines)
+  buildFramingTower(world, -21, -18);
+  buildFramingTower(world, 21, -18);
 
-  // Welcoming south archway behind spawn
-  buildSouthArch(world);
+  // Airy south overlook behind spawn and symmetrical East/West horizon overlooks
+  buildSouthOverlook(world);
+  buildSideOverlooks(world);
 
-  // Symmetrical avenue lamps
-  for (const [lx, lz] of [
-    [-4, -2], [4, -2],
-    [-4, 12], [4, 12],
-    [-16, 3], [16, 3],
-    [-16, -3], [16, -3],
-  ] as const) {
-    buildLampPost(world, lx, lz);
-  }
-
-  // Stylized sakura & oak trees framing all 4 quadrants without blocking NPC sightlines
-  buildStylizedTree(world, -14, 13, CHERRY_LOG, CHERRY_LEAVES, 5, 3);
-  buildStylizedTree(world, 14, 13, CHERRY_LOG, CHERRY_LEAVES, 5, 3);
-  buildStylizedTree(world, -20, -10, CHERRY_LOG, CHERRY_LEAVES, 6, 3);
-  buildStylizedTree(world, 20, -10, CHERRY_LOG, CHERRY_LEAVES, 6, 3);
-  buildStylizedTree(world, -21, 5, B.WOOD, B.LEAVES, 5, 3);
-  buildStylizedTree(world, 21, 5, B.WOOD, B.LEAVES, 5, 3);
-  buildStylizedTree(world, -11, 21, B.WOOD, B.LEAVES, 4, 2);
-  buildStylizedTree(world, 11, 21, B.WOOD, B.LEAVES, 4, 2);
-
-  buildGardenDetails(world);
-  buildCompactParkour(world);
+  // Outer meadow cherry & oak trees keeping the entire central plaza wide open
+  buildStylizedTree(world, -20, 12, CHERRY_LOG, CHERRY_LEAVES, 6, 3);
+  buildStylizedTree(world, 20, 12, CHERRY_LOG, CHERRY_LEAVES, 6, 3);
+  buildStylizedTree(world, -24, -4, CHERRY_LOG, CHERRY_LEAVES, 6, 3);
+  buildStylizedTree(world, 24, -4, CHERRY_LOG, CHERRY_LEAVES, 6, 3);
+  buildStylizedTree(world, -15, 22, B.WOOD, B.LEAVES, 5, 3);
+  buildStylizedTree(world, 15, 22, B.WOOD, B.LEAVES, 5, 3);
 
   world.bakeLobbyInstancedMeshes();
 }

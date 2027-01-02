@@ -1,4 +1,4 @@
-export type GameState = 'menu' | 'lobby' | 'queue' | 'countdown' | 'match' | 'ended' | 'replay' | 'openworld';
+export type GameState = 'menu' | 'lobby' | 'queue' | 'countdown' | 'match' | 'ended' | 'replay' | 'openworld' | 'knockout';
 
 export type Team = 'red' | 'blue';
 

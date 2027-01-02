@@ -133,56 +133,160 @@ class OpenWorldAudio {
     }
   }
 
-  private noise?: AudioBuffer;
-  private rain?: { source: AudioBufferSourceNode; gain: GainNode };
-  public weather(raining: boolean, covered: boolean, thunder: boolean) {
+  private pinkNoise?: AudioBuffer;
+  private rainHiss?: { source: AudioBufferSourceNode; filter: BiquadFilterNode; gain: GainNode };
+  private rainBody?: { source: AudioBufferSourceNode; filter: BiquadFilterNode; gain: GainNode };
+  private snowWind?: { source: AudioBufferSourceNode; filter: BiquadFilterNode; gain: GainNode };
+
+  private ensurePinkNoise(ctx: AudioContext): AudioBuffer {
+    if (this.pinkNoise) return this.pinkNoise;
+    const len = ctx.sampleRate * 3;
+    const buffer = ctx.createBuffer(1, len, ctx.sampleRate);
+    const out = buffer.getChannelData(0);
+    // Paul Kellet pink-noise approximation for natural rain & wind timbre.
+    let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+    for (let i = 0; i < len; i++) {
+      const white = Math.random() * 2 - 1;
+      b0 = 0.99886 * b0 + white * 0.0555179;
+      b1 = 0.99332 * b1 + white * 0.0750759;
+      b2 = 0.96900 * b2 + white * 0.1538520;
+      b3 = 0.86650 * b3 + white * 0.3104856;
+      b4 = 0.55000 * b4 + white * 0.5329522;
+      b5 = -0.7616 * b5 - white * 0.0168980;
+      out[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.11;
+      b6 = white * 0.115926;
+    }
+    this.pinkNoise = buffer;
+    return buffer;
+  }
+
+  private createAmbientVoice(ctx: AudioContext, type: BiquadFilterType, frequency: number, q = 0.7, pan = 0) {
+    const source = ctx.createBufferSource();
+    source.buffer = this.ensurePinkNoise(ctx);
+    source.loop = true;
+    const filter = ctx.createBiquadFilter();
+    filter.type = type;
+    filter.frequency.value = frequency;
+    filter.Q.value = q;
+    const gain = ctx.createGain();
+    gain.gain.value = 0;
+    const panner = pan && typeof ctx.createStereoPanner === 'function' ? ctx.createStereoPanner() : null;
+    if (panner) {
+      panner.pan.value = pan;
+      source.connect(filter).connect(gain).connect(panner).connect(this.master!);
+    } else {
+      source.connect(filter).connect(gain).connect(this.master!);
+    }
+    this.voices.add(source);
+    source.onended = () => {
+      this.voices.delete(source);
+      source.disconnect();
+      filter.disconnect();
+      gain.disconnect();
+      panner?.disconnect();
+    };
+    return { source, filter, gain };
+  }
+
+  private fadeOutVoice(
+    voice: { source: AudioBufferSourceNode; gain: GainNode } | undefined,
+    ctx: AudioContext
+  ) {
+    if (!voice) return;
+    voice.gain.gain.setTargetAtTime(0, ctx.currentTime, 0.12);
+    try { voice.source.stop(ctx.currentTime + 0.65); } catch { /* already stopped */ }
+  }
+
+  public weather(
+    raining: boolean,
+    covered: boolean,
+    legacyThunder = false,
+    snowAmount = 0,
+    rainAmount = raining ? 1 : 0,
+    thunderAmount = 0
+  ) {
     const ctx = this.ctx;
     if (!ctx || !this.master) return;
-    if (!raining) {
-      if (this.rain) {
-        this.rain.gain.gain.setTargetAtTime(0, ctx.currentTime, .09);
-        this.rain.source.stop(ctx.currentTime + .5);
-        this.rain = undefined;
-      }
+    const muted = !sounds.isEnabled() || this.volume === 0;
+    if (muted || (!raining && snowAmount <= 0.01)) {
+      this.fadeOutVoice(this.rainHiss, ctx);
+      this.fadeOutVoice(this.rainBody, ctx);
+      this.fadeOutVoice(this.snowWind, ctx);
+      this.rainHiss = undefined;
+      this.rainBody = undefined;
+      this.snowWind = undefined;
       return;
     }
-    if (!this.noise) {
-      this.noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
-      const samples = this.noise.getChannelData(0);
-      for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
+
+    const now = ctx.currentTime;
+    if (raining && rainAmount > 0.01) {
+      if (!this.rainHiss) {
+        this.rainHiss = this.createAmbientVoice(ctx, 'bandpass', 2800, 0.45);
+        this.rainHiss.source.start();
+      }
+      if (!this.rainBody) {
+        this.rainBody = this.createAmbientVoice(ctx, 'lowpass', 900, 0.5);
+        this.rainBody.source.start();
+      }
+      const stormBoost = 1 + thunderAmount * 0.45;
+      // Under a roof: lowpass muffles rain into a cozy indoor patter on the ceiling.
+      this.rainHiss.filter.frequency.setTargetAtTime(covered ? 920 : 3200 + thunderAmount * 700, now, 0.25);
+      this.rainHiss.gain.gain.setTargetAtTime((covered ? 0.04 : 0.18) * rainAmount * stormBoost, now, 0.28);
+      this.rainBody.filter.frequency.setTargetAtTime(covered ? 340 : 880, now, 0.25);
+      this.rainBody.gain.gain.setTargetAtTime((covered ? 0.09 : 0.2) * rainAmount * stormBoost, now, 0.28);
+    } else {
+      this.fadeOutVoice(this.rainHiss, ctx);
+      this.fadeOutVoice(this.rainBody, ctx);
+      this.rainHiss = undefined;
+      this.rainBody = undefined;
     }
-    const voice = (frequency: number) => {
-      const source = ctx.createBufferSource();
-      source.buffer = this.noise!;
-      source.loop = true;
-      const filter = ctx.createBiquadFilter();
-      filter.type = 'lowpass';
-      filter.frequency.value = frequency;
-      const gain = ctx.createGain();
-      gain.gain.value = 0;
-      source.connect(filter).connect(gain).connect(this.master!);
-      this.voices.add(source);
-      source.onended = () => { this.voices.delete(source); source.disconnect(); filter.disconnect(); gain.disconnect(); };
-      return { source, gain };
-    };
-    if (!this.rain) {
-      this.rain = voice(3600);
-      this.rain.source.start();
+
+    if (snowAmount > 0.02) {
+      if (!this.snowWind) {
+        this.snowWind = this.createAmbientVoice(ctx, 'bandpass', 360, 1.4);
+        this.snowWind.source.start();
+      }
+      const gust = 310 + Math.sin(now * 0.55) * 95 + thunderAmount * 140;
+      this.snowWind.filter.frequency.setTargetAtTime(covered ? 190 : gust, now, 0.35);
+      this.snowWind.gain.gain.setTargetAtTime((covered ? 0.025 : 0.09) * snowAmount * (1 + thunderAmount * 0.4), now, 0.35);
+    } else {
+      this.fadeOutVoice(this.snowWind, ctx);
+      this.snowWind = undefined;
     }
-    this.rain.gain.gain.setTargetAtTime(covered ? .02 : .09, ctx.currentTime, .25);
-    if (thunder) {
-      const rumble = voice(170);
-      const start = ctx.currentTime + .45;
-      rumble.gain.gain.setValueAtTime(0, start);
-      rumble.gain.gain.linearRampToValueAtTime(covered ? .6 : 1.3, start + .08);
-      rumble.gain.gain.exponentialRampToValueAtTime(.001, start + 3);
-      rumble.source.start(start);
-      rumble.source.stop(start + 3);
-    }
+
+    if (legacyThunder) this.thunder(24, 0, covered);
+  }
+
+  public thunder(distance: number, pan: number, covered: boolean) {
+    const ctx = this.ctx;
+    if (!ctx || !this.master || !sounds.isEnabled() || this.volume === 0) return;
+    // Compress real sound travel time slightly so thunder arrives crisply after the flash.
+    const delay = 0.12 + Math.min(0.65, distance / 80);
+    const distAtten = Math.max(0.32, 1 - distance / 90);
+    const start = ctx.currentTime + delay;
+
+    // 1. Sharp mid-high electric crack
+    const crack = this.createAmbientVoice(ctx, 'lowpass', covered ? 480 : 1450, 0.6, pan);
+    crack.gain.gain.setValueAtTime(0, start);
+    crack.gain.gain.linearRampToValueAtTime((covered ? 0.38 : 0.85) * distAtten, start + 0.035);
+    crack.gain.gain.exponentialRampToValueAtTime(0.001, start + 0.85);
+    crack.source.start(start);
+    crack.source.stop(start + 0.9);
+
+    // 2. Deep rolling sub-rumble
+    const rumble = this.createAmbientVoice(ctx, 'lowpass', covered ? 140 : 210, 0.8, pan * 0.65);
+    rumble.gain.gain.setValueAtTime(0, start + 0.02);
+    rumble.gain.gain.linearRampToValueAtTime((covered ? 0.7 : 1.25) * distAtten, start + 0.14);
+    rumble.gain.gain.linearRampToValueAtTime((covered ? 0.42 : 0.72) * distAtten, start + 0.95);
+    rumble.gain.gain.exponentialRampToValueAtTime(0.001, start + 3.4);
+    rumble.source.start(start);
+    rumble.source.stop(start + 3.45);
   }
 
   public stop() {
-    this.rain = undefined;
+    this.rainHiss = undefined;
+    this.rainBody = undefined;
+    this.snowWind = undefined;
     this.generation++;
     for (const voice of this.voices) { try { voice.stop(); } catch { /* already ended */ } }
     this.voices.clear();

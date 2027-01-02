@@ -12,7 +12,6 @@ import { ResourceManager } from './entities/resourceManager';
 import { NPCManager } from './entities/npcManager';
 import { CharacterMesh } from './graphics/characterModel';
 import { BotOpponent } from './entities/botOpponent';
-import { SoloWaveManager } from './entities/soloWaveManager';
 import { NetworkClient } from './network/networkClient';
 import { createEngineNetwork } from './network/engineNetwork';
 import { MatchManager } from './match/matchManager';
@@ -43,6 +42,7 @@ import { sounds } from './audio/soundManager';
 import { OpenWorldManager } from './openworld/openWorldManager';
 import type { OpenWorldConfig } from './openworld/seedRng';
 import type { SavedOpenWorld } from './openworld/worldStorage';
+import { KnockoutManager } from './knockout/knockoutManager';
 
 export class GameEngine {
   public renderer: THREE.WebGLRenderer;
@@ -81,8 +81,8 @@ export class GameEngine {
   public opponentTargetPos: THREE.Vector3 | null = null;
   public opponentTargetYaw = 0;
   public bot: BotOpponent | null = null;
-  public solo: SoloWaveManager;
   public openWorld: OpenWorldManager;
+  public knockout: KnockoutManager;
   public menuAssets: MenuEnvironmentAssets | null = null;
   public menuPointerTarget = { x: 0, y: 0 };
   public menuPointerCurrent = { x: 0, y: 0 };
@@ -149,10 +149,22 @@ export class GameEngine {
     this.npcs = new NPCManager(this.scene);
     this.visualizer = new BlockBreakVisualizer(this.scene);
     this.particles = new BlockParticleManager(this.scene);
-    this.solo = new SoloWaveManager(this.scene, this.particles);
     this.openWorld = new OpenWorldManager(this.scene, this.camera);
     this.openWorld.onSyncUI = () => this.onSyncUI?.();
     this.openWorld.onHandSwing = () => this.firstPersonHand.swing();
+    this.knockout = new KnockoutManager(this.scene, this.camera);
+    this.knockout.onSyncUI = () => this.onSyncUI?.();
+    this.knockout.onRequestShadowUpdate = () => {
+      if (this.renderer.shadowMap.enabled) {
+        this.renderer.shadowMap.needsUpdate = true;
+      }
+    };
+    this.knockout.onArenaRebuilt = () => {
+      if (this.state === 'knockout') {
+        this.applyQualityToActiveScene();
+      }
+    };
+    this.knockout.getSender = () => this.network;
     this.antiCheat = new AntiCheatEngine();
     this.esp = new EspManager();
     this.match = createEngineMatchManager(this);
@@ -367,9 +379,18 @@ export class GameEngine {
     this.pendingShopSnapshots = [];
     startEngineMatch(this, roomId, myTeam, opponentName, mapId, mode, roundInfo);
   }
-  public startSoloMode() {
+  public startKnockout(playerName = 'Jogador') {
+    sounds.playClick();
     this.pendingShopSnapshots = [];
-    startEngineMatch(this, `solo_${Date.now()}`, 'red', 'Horda Solo', 'classic');
+    this.replay.isActive = false;
+    this.replay.isPlaying = false;
+    this.replay.clearCachedReplay();
+    this.network.leaveMatch();
+    clearEngineScene(this);
+    this.state = 'knockout';
+    this.knockout.start(playerName);
+    this.applyQualityToActiveScene();
+    this.onSyncUI?.();
   }
   public startOpenWorld(options: {
     room?: string;
@@ -413,11 +434,10 @@ export class GameEngine {
     if (!hasShopsOnMap(this.match.matchInfo.mapId) || !isItemAllowedOnMap(item.id, this.match.matchInfo.mapId)) {
       return false;
     }
-    const isSolo = this.match.matchInfo.roomId.startsWith('solo_');
-    const snap = this.network.isConnected && !isSolo
+    const snap = this.network.isConnected
       ? captureShopSnapshot(item.id, this.inventory, this.hotbar, this.match.armorTier, this.selectedSlot)
       : null;
-    const res = buyEngineItem(item, myTeam, this.inventory, this.hotbar, this.match, this.network, this.onSyncUI, isSolo);
+    const res = buyEngineItem(item, myTeam, this.inventory, this.hotbar, this.match, this.network, this.onSyncUI);
     if (res.success && snap) {
       this.pendingShopSnapshots.push(snap);
     }
@@ -472,6 +492,7 @@ export class GameEngine {
     this.canvasEl.removeEventListener('webglcontextlost', this.handleContextLost);
     this.canvasEl.removeEventListener('webglcontextrestored', this.handleContextRestored);
     this.openWorld.stop();
+    this.knockout.stop(false);
     this.visualizer.destroy(this.scene);
     this.particles.destroy();
     this.fullEnvRenderTarget?.dispose();

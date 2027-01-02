@@ -43,35 +43,7 @@ export function handleNpcAndCombatInteractions(
     }
   }
 
-  // 2. Solo wave raiders melee check
-  if (state === 'match' && ctx.onSoloMeleeAttack && ctx.getMatchInfo().roomId.startsWith('solo_')) {
-    const now = performance.now();
-    const hand = ctx.getHand?.();
-    if (isMeleeAttackOnCooldown(now) || (options?.isHoldTick && hand?.isSwinging)) {
-      return false;
-    }
-    const eyeOffset = ctx.player.isSneaking ? 1.48 : 1.62;
-    const bodyEyePos = new THREE.Vector3(
-      ctx.player.position.x,
-      ctx.player.position.y + eyeOffset,
-      ctx.player.position.z
-    );
-    const lookDir = new THREE.Vector3();
-    ctx.camera.getWorldDirection(lookDir);
-    const horizDir = new THREE.Vector3(lookDir.x, 0, lookDir.z);
-    if (horizDir.lengthSq() > 0.0001) horizDir.normalize();
-    else horizDir.set(0, 0, -1);
-    const damage = ctx.getHotbar()[ctx.getSelectedSlot()]?.damage || 4;
-    const hitSolo = ctx.onSoloMeleeAttack(raycaster, bodyEyePos, horizDir, damage);
-    if (hitSolo) {
-      lastMeleeAttackAt = now;
-      ctx.getHand?.()?.swing();
-      sounds.playHit();
-      return true;
-    }
-  }
-
-  // 3. PvP combat check
+  // 2. PvP combat check
   const oppMesh = ctx.getOpponentMesh();
   if (state === 'match' && oppMesh) {
     const oppIntersects = raycaster.intersectObject(oppMesh, true);

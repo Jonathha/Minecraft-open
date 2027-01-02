@@ -1,10 +1,16 @@
 import React from 'react';
 import type { OpenWorldSnapshot } from '../../game/openworld/openWorldManager';
+import { OW_TOOL_PRESETS } from '../../game/openworld/blocks';
 import { GameStatusBars } from '../GameStatusBars';
 
 interface OWHotbarProps {
   snapshot: OpenWorldSnapshot;
   onSelectSlot: (slot: number) => void;
+}
+
+const MAX_DURABILITY = new Map<string, number>();
+for (const preset of OW_TOOL_PRESETS) {
+  if (preset.durability !== undefined) MAX_DURABILITY.set(preset.id, preset.durability);
 }
 
 export const OWHotbar: React.FC<OWHotbarProps> = ({ snapshot, onSelectSlot }) => (
@@ -21,7 +27,7 @@ export const OWHotbar: React.FC<OWHotbarProps> = ({ snapshot, onSelectSlot }) =>
 
     <div className="relative flex items-center pointer-events-auto">
       <span className="hidden sm:inline text-white/90 text-xs font-mono font-bold mr-1 select-none drop-shadow-[1px_1px_0_#000]">
-        [{snapshot.selectedSlot}]
+        [{snapshot.selectedSlot + 1}]
       </span>
       <div
         className="flex items-center bg-[#8f8f8f] p-[2px] border-2 border-black shadow-2xl rounded-[2px]"
@@ -34,6 +40,13 @@ export const OWHotbar: React.FC<OWHotbarProps> = ({ snapshot, onSelectSlot }) =>
       >
         {snapshot.hotbar.map((item, idx) => {
           const isSelected = idx === snapshot.selectedSlot;
+          const maxDur = item && item.durability !== undefined ? MAX_DURABILITY.get(item.id) : undefined;
+          const durRatio = item && item.durability !== undefined && maxDur && item.durability < maxDur
+            ? Math.max(0, Math.min(1, item.durability / maxDur))
+            : null;
+          const durColor = durRatio !== null
+            ? (durRatio > 0.5 ? '#22c55e' : durRatio > 0.25 ? '#eab308' : '#ef4444')
+            : undefined;
           return (
             <div key={idx} className="relative">
               <button
@@ -63,6 +76,11 @@ export const OWHotbar: React.FC<OWHotbarProps> = ({ snapshot, onSelectSlot }) =>
                       >
                         {item.count}
                       </span>
+                    )}
+                    {durRatio !== null && durColor && (
+                      <div className="absolute bottom-[3px] left-[4px] right-[4px] h-[3px] bg-black/85 pointer-events-none">
+                        <div className="h-full" style={{ width: `${Math.max(4, Math.round(durRatio * 100))}%`, backgroundColor: durColor }} />
+                      </div>
                     )}
                   </div>
                 )}

@@ -59,8 +59,7 @@ export function evaluateAndSendBlockPlacement(
   };
 
   // Only set a rollback timeout if online network is actively connected to prevent local/practice block removal
-  const isSolo = ctx.getMatchInfo().roomId.startsWith('solo_');
-  const sendOnline = Boolean(ctx.network && ctx.network.isConnected && !isSolo);
+  const sendOnline = Boolean(ctx.network && ctx.network.isConnected);
   let rollbackTimer: any = undefined;
   if (sendOnline) {
     rollbackTimer = setTimeout(() => {

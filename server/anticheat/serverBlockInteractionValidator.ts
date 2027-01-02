@@ -1,9 +1,18 @@
 import { WebSocket } from 'ws';
 import { ServerPlayerData, CheckResult, Vector3D } from './types';
-import { getRoomBlocksMapId, isServerRayBlockedByVoxels, isSolidBlockOnServer } from './serverWorldBlocks';
+import {
+  buildPlacedBlockSet,
+  getRoomBlocksMapId,
+  isPointInsideSolidVoxel,
+  isServerRayBlockedByVoxels,
+  isSolidBlockOnServer,
+} from './serverWorldBlocks';
+import { getServerBlockTopY } from './groundCheck';
 import { getBedCellsForTeam, MapId } from '../../src/shared/arenaMaps';
 
-const EYE_HEIGHT = 1.62;
+const EYE_HEIGHT_STAND = 1.62;
+const EYE_HEIGHT_SNEAK = 1.48;
+const MAX_BREAK_REACH = 5.65;
 const BLOCK_FACES: Array<[number, number, number]> = [
   [1, 0, 0],
   [-1, 0, 0],
@@ -13,6 +22,232 @@ const BLOCK_FACES: Array<[number, number, number]> = [
   [0, 0, -1],
 ];
 
+function getAuthoritativeEyeHeight(player: ServerPlayerData): number {
+  return player.lastSneaking ? EYE_HEIGHT_SNEAK : EYE_HEIGHT_STAND;
+}
+
+function getAuthoritativeEyePos(player: ServerPlayerData): { x: number; y: number; z: number } {
+  return {
+    x: player.lastPos.x,
+    y: player.lastPos.y + getAuthoritativeEyeHeight(player),
+    z: player.lastPos.z,
+  };
+}
+
+function rayIntersectAABB(
+  ox: number, oy: number, oz: number,
+  dx: number, dy: number, dz: number,
+  minX: number, maxX: number,
+  minY: number, maxY: number,
+  minZ: number, maxZ: number
+): number | null {
+  let tmin = -Infinity;
+  let tmax = Infinity;
+
+  if (Math.abs(dx) > 1e-8) {
+    const inv = 1 / dx;
+    let t1 = (minX - ox) * inv;
+    let t2 = (maxX - ox) * inv;
+    if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+    if (t1 > tmin) tmin = t1;
+    if (t2 < tmax) tmax = t2;
+  } else if (ox < minX || ox > maxX) {
+    return null;
+  }
+
+  if (Math.abs(dy) > 1e-8) {
+    const inv = 1 / dy;
+    let t1 = (minY - oy) * inv;
+    let t2 = (maxY - oy) * inv;
+    if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+    if (t1 > tmin) tmin = t1;
+    if (t2 < tmax) tmax = t2;
+  } else if (oy < minY || oy > maxY) {
+    return null;
+  }
+
+  if (Math.abs(dz) > 1e-8) {
+    const inv = 1 / dz;
+    let t1 = (minZ - oz) * inv;
+    let t2 = (maxZ - oz) * inv;
+    if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+    if (t1 > tmin) tmin = t1;
+    if (t2 < tmax) tmax = t2;
+  } else if (oz < minZ || oz > maxZ) {
+    return null;
+  }
+
+  if (tmax < Math.max(0, tmin) || tmin < 0) return null;
+  return tmin;
+}
+
+/**
+ * Exact first-hit 3D DDA voxel raycast matching VoxelWorld.raycast on the client.
+ * Returns the first solid block hit from the authoritative eye position along (yaw, pitch).
+ */
+function serverRaycastFirstSolid(
+  eye: { x: number; y: number; z: number },
+  yaw: number,
+  pitch: number,
+  roomBlocks?: Array<{ x: number; y: number; z: number }>,
+  mapId?: MapId,
+  maxDist = MAX_BREAK_REACH
+): { x: number; y: number; z: number } | null {
+  const resolvedMapId = getRoomBlocksMapId(roomBlocks, mapId);
+  const placedSet = buildPlacedBlockSet(roomBlocks);
+  if (isPointInsideSolidVoxel(eye.x, eye.y, eye.z, roomBlocks, resolvedMapId, placedSet)) {
+    return null;
+  }
+
+  const cosPitch = Math.cos(pitch);
+  const dx = -Math.sin(yaw) * cosPitch;
+  const dy = Math.sin(pitch);
+  const dz = -Math.cos(yaw) * cosPitch;
+
+  const sx = eye.x + 0.5;
+  const sy = eye.y + 0.5;
+  const sz = eye.z + 0.5;
+
+  let ix = Math.floor(sx);
+  let iy = Math.floor(sy);
+  let iz = Math.floor(sz);
+
+  const stepX = dx > 0 ? 1 : (dx < 0 ? -1 : 0);
+  const stepY = dy > 0 ? 1 : (dy < 0 ? -1 : 0);
+  const stepZ = dz > 0 ? 1 : (dz < 0 ? -1 : 0);
+
+  const tDeltaX = dx !== 0 ? Math.abs(1 / dx) : Infinity;
+  const tDeltaY = dy !== 0 ? Math.abs(1 / dy) : Infinity;
+  const tDeltaZ = dz !== 0 ? Math.abs(1 / dz) : Infinity;
+
+  let tMaxX = dx > 0 ? (ix + 1 - sx) * tDeltaX : (dx < 0 ? (sx - ix) * tDeltaX : Infinity);
+  let tMaxY = dy > 0 ? (iy + 1 - sy) * tDeltaY : (dy < 0 ? (sy - iy) * tDeltaY : Infinity);
+  let tMaxZ = dz > 0 ? (iz + 1 - sz) * tDeltaZ : (dz < 0 ? (sz - iz) * tDeltaZ : Infinity);
+
+  let t = 0;
+  for (let iter = 0; iter < 64 && t <= maxDist; iter++) {
+    if (isSolidBlockOnServer(ix, iy, iz, roomBlocks, resolvedMapId)) {
+      const topY = getServerBlockTopY(ix, iy, iz, roomBlocks);
+      const hitT = rayIntersectAABB(
+        eye.x, eye.y, eye.z,
+        dx, dy, dz,
+        ix - 0.5, ix + 0.5,
+        iy - 0.5, topY,
+        iz - 0.5, iz + 0.5
+      );
+      if (hitT !== null && hitT <= maxDist) {
+        return { x: ix, y: iy, z: iz };
+      }
+    }
+
+    if (tMaxX < tMaxY) {
+      if (tMaxX < tMaxZ) {
+        t = tMaxX;
+        ix += stepX;
+        tMaxX += tDeltaX;
+      } else {
+        t = tMaxZ;
+        iz += stepZ;
+        tMaxZ += tDeltaZ;
+      }
+    } else {
+      if (tMaxY < tMaxZ) {
+        t = tMaxY;
+        iy += stepY;
+        tMaxY += tDeltaY;
+      } else {
+        t = tMaxZ;
+        iz += stepZ;
+        tMaxZ += tDeltaZ;
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Generates sample points on a single front-facing exposed block face (center + 4 inset corners)
+ * positioned strictly inside the adjacent empty voxel so corner peeking (e.g. while sneaking)
+ * is accurately recognized without ever seeing through walls.
+ */
+function getExposedFaceSamplePoints(
+  bx: number,
+  by: number,
+  bz: number,
+  fx: number,
+  fy: number,
+  fz: number,
+  topOffset = 0.5
+): Array<{ x: number; y: number; z: number }> {
+  const offset = 0.36;
+  const faceX = fx !== 0 ? bx + fx * 0.52 : bx;
+  const faceY = fy > 0 ? by + topOffset + 0.02 : (fy < 0 ? by - 0.52 : (topOffset < 0.5 ? by - 0.2 : by));
+  const faceZ = fz !== 0 ? bz + fz * 0.52 : bz;
+
+  const pts: Array<{ x: number; y: number; z: number }> = [{ x: faceX, y: faceY, z: faceZ }];
+  if (fx !== 0) {
+    const yHalf = topOffset < 0.5 ? 0.16 : offset;
+    for (const oy of [-yHalf, yHalf]) {
+      for (const oz of [-offset, offset]) {
+        pts.push({ x: faceX, y: faceY + oy, z: bz + oz });
+      }
+    }
+  } else if (fy !== 0) {
+    for (const ox of [-offset, offset]) {
+      for (const oz of [-offset, offset]) {
+        pts.push({ x: bx + ox, y: faceY, z: bz + oz });
+      }
+    }
+  } else {
+    const yHalf = topOffset < 0.5 ? 0.16 : offset;
+    for (const ox of [-offset, offset]) {
+      for (const oy of [-yHalf, yHalf]) {
+        pts.push({ x: bx + ox, y: faceY + oy, z: faceZ });
+      }
+    }
+  }
+  return pts;
+}
+
+function isFaceOrientedTowardEye(
+  eye: { x: number; y: number; z: number },
+  bx: number,
+  by: number,
+  bz: number,
+  fx: number,
+  fy: number,
+  fz: number,
+  topOffset = 0.5
+): boolean {
+  const faceCenterX = bx + fx * 0.5;
+  const faceCenterY = fy > 0 ? by + topOffset : by + fy * 0.5;
+  const faceCenterZ = bz + fz * 0.5;
+  return (eye.x - faceCenterX) * fx + (eye.y - faceCenterY) * fy + (eye.z - faceCenterZ) * fz > 0;
+}
+
+function hasClearFrontFacingLineOfSight(
+  eye: { x: number; y: number; z: number },
+  bx: number,
+  by: number,
+  bz: number,
+  faces: Array<[number, number, number]>,
+  roomBlocks?: Array<{ x: number; y: number; z: number }>,
+  mapId?: MapId,
+  topOffset = 0.5
+): boolean {
+  for (const [fx, fy, fz] of faces) {
+    if (!isFaceOrientedTowardEye(eye, bx, by, bz, fx, fy, fz, topOffset)) continue;
+    if (isSolidBlockOnServer(bx + fx, by + fy, bz + fz, roomBlocks, mapId)) continue;
+    const samples = getExposedFaceSamplePoints(bx, by, bz, fx, fy, fz, topOffset);
+    for (const pt of samples) {
+      if (!isServerRayBlockedByVoxels(eye, pt, roomBlocks, mapId)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 function isAimingAtTargetBox3D(
   player: ServerPlayerData,
   targetX: number,
@@ -21,9 +256,10 @@ function isAimingAtTargetBox3D(
   minDistThreshold: number,
   maxAngleDeg = 46
 ): boolean {
-  const eyeX = player.lastPos.x;
-  const eyeY = player.lastPos.y + EYE_HEIGHT;
-  const eyeZ = player.lastPos.z;
+  const eye = getAuthoritativeEyePos(player);
+  const eyeX = eye.x;
+  const eyeY = eye.y;
+  const eyeZ = eye.z;
 
   const dX = targetX - eyeX;
   const dZ = targetZ - eyeZ;
@@ -111,11 +347,7 @@ export function validateBedBreak(
   const sign = targetTeam === 'red' ? 1 : -1;
   const mapId = getRoomBlocksMapId(match.blocks, match.mapId);
   const halves = getBedCellsForTeam(mapId, targetTeam);
-  const eye = {
-    x: player.lastPos.x,
-    y: player.lastPos.y + EYE_HEIGHT,
-    z: player.lastPos.z,
-  };
+  const eye = getAuthoritativeEyePos(player);
 
   let closerHalf = halves[0];
   let minEyeDist = Infinity;
@@ -127,14 +359,14 @@ export function validateBedBreak(
     }
   }
 
-  if (minEyeDist > 5.65) {
+  if (minEyeDist > MAX_BREAK_REACH) {
     return {
       allowed: false,
       violation: {
         category: 'PLACEMENT',
         rule: 'Bed Break Reach / Far Distance',
         weight: 5.0,
-        details: `Attempted to break bed from ${minEyeDist.toFixed(2)}m away (max: 5.65m)`,
+        details: `Attempted to break bed from ${minEyeDist.toFixed(2)}m away (max: ${MAX_BREAK_REACH}m)`,
         timestamp: Date.now(),
       },
     };
@@ -156,7 +388,14 @@ export function validateBedBreak(
     };
   }
 
-  // A cama só pode ser quebrada se ao menos uma face estiver exposta e com linha de visão desobstruída
+  const directHit = player.lastPitch !== undefined
+    ? serverRaycastFirstSolid(eye, player.lastRot || 0, player.lastPitch, match.blocks, mapId, MAX_BREAK_REACH)
+    : null;
+  const directHitBed = directHit !== null && halves.some(
+    (half) => directHit.x === half.x && directHit.y === half.y && directHit.z === half.z
+  );
+
+  // A cama só pode ser quebrada se o raio direto do olho atingir uma das metades OU se uma face frontal exposta tiver linha de visão livre
   const bedHalvesFaces: Array<{ half: { x: number; y: number; z: number }; faces: Array<[number, number, number]> }> = [
     {
       half: halves[0],
@@ -168,25 +407,9 @@ export function validateBedBreak(
     },
   ];
 
-  let hasVisibleExposedFace = false;
-  for (const entry of bedHalvesFaces) {
-    for (const [fx, fy, fz] of entry.faces) {
-      const nx = entry.half.x + fx;
-      const ny = entry.half.y + fy;
-      const nz = entry.half.z + fz;
-      if (isSolidBlockOnServer(nx, ny, nz, match.blocks)) continue;
-      const facePoint = {
-        x: entry.half.x + fx * 0.52,
-        y: entry.half.y + fy * 0.52,
-        z: entry.half.z + fz * 0.52,
-      };
-      if (!isServerRayBlockedByVoxels(eye, facePoint, match.blocks)) {
-        hasVisibleExposedFace = true;
-        break;
-      }
-    }
-    if (hasVisibleExposedFace) break;
-  }
+  const hasVisibleExposedFace = directHitBed || bedHalvesFaces.some((entry) =>
+    hasClearFrontFacingLineOfSight(eye, entry.half.x, entry.half.y, entry.half.z, entry.faces, match.blocks, mapId, 0.0625)
+  );
 
   if (!hasVisibleExposedFace) {
     return {
@@ -235,14 +458,10 @@ export function validateBlockBreak(
   const ry = Math.round(pos.y);
   const rz = Math.round(pos.z);
 
-  const eye = {
-    x: player.lastPos.x,
-    y: player.lastPos.y + EYE_HEIGHT,
-    z: player.lastPos.z,
-  };
+  const eye = getAuthoritativeEyePos(player);
   const dist = distEyeToBlockAABB(eye, rx, ry, rz, 0.5);
 
-  if (dist > 5.65) {
+  if (dist > MAX_BREAK_REACH) {
     return {
       allowed: false,
       violation: {
@@ -275,19 +494,15 @@ export function validateBlockBreak(
     };
   }
 
-  let hasVisibleExposedFace = false;
-  for (const [fx, fy, fz] of BLOCK_FACES) {
-    if (isSolidBlockOnServer(rx + fx, ry + fy, rz + fz, roomBlocks)) continue;
-    const facePoint = {
-      x: rx + fx * 0.52,
-      y: ry + fy * 0.52,
-      z: rz + fz * 0.52,
-    };
-    if (!isServerRayBlockedByVoxels(eye, facePoint, roomBlocks)) {
-      hasVisibleExposedFace = true;
-      break;
-    }
-  }
+  const mapId = getRoomBlocksMapId(roomBlocks);
+  const directHit = player.lastPitch !== undefined
+    ? serverRaycastFirstSolid(eye, player.lastRot || 0, player.lastPitch, roomBlocks, mapId, MAX_BREAK_REACH)
+    : null;
+  const directHitTarget = directHit !== null && directHit.x === rx && directHit.y === ry && directHit.z === rz;
+
+  const hasVisibleExposedFace = directHitTarget || hasClearFrontFacingLineOfSight(
+    eye, rx, ry, rz, BLOCK_FACES, roomBlocks, mapId, 0.5
+  );
 
   if (!hasVisibleExposedFace) {
     return {

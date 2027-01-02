@@ -47,6 +47,13 @@ export function useGameInput({
         }
         return;
       }
+      if (engine.state === 'knockout') {
+        if (!modalOpen) {
+          if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
+          engine.knockout.handleKeyDown(e);
+        }
+        return;
+      }
       const { code, key } = e;
       const k = key.toLowerCase();
       const p = engine.player;
@@ -112,6 +119,10 @@ export function useGameInput({
         engine.openWorld.handleKeyUp(e);
         return;
       }
+      if (engine.state === 'knockout') {
+        engine.knockout.handleKeyUp(e);
+        return;
+      }
       const { code, key } = e;
       const k = key.toLowerCase();
       const p = engine.player;
@@ -147,6 +158,9 @@ export function useGameInput({
           if (e.button === 0) engine.openWorld.startBreak();
           if (e.button === 2) engine.openWorld.startPlace();
         }
+        return;
+      }
+      if (engine.state === 'knockout') {
         return;
       }
       isMouseDown = true;
@@ -189,6 +203,9 @@ export function useGameInput({
         }
         return;
       }
+      if (engine.state === 'knockout') {
+        return;
+      }
       if (e.shiftKey) engine.player.keys.sneak = true;
       if (document.pointerLockElement === canvasRef.current || isMouseDown) {
         engine.player.handleMouseMove(e.movementX, e.movementY);
@@ -202,6 +219,10 @@ export function useGameInput({
         if (engine.state === 'openworld') {
           engine.openWorld.selectedSlot = (engine.openWorld.selectedSlot + (delta > 0 ? 1 : -1) + 9) % 9;
           engine.onSyncUI?.();
+          return;
+        }
+        if (engine.state === 'knockout') {
+          engine.knockout.handleWheel(e.deltaY);
           return;
         }
         const next = (engine.selectedSlot + (delta > 0 ? 1 : -1) + 9) % 9;

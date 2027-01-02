@@ -2,6 +2,7 @@ import { BlockType, MapId, QueueMode, Team } from '../../types/game';
 import type { ClientReplayData } from '../../types/replay';
 import type { MailboxReportItem } from '../../types/mailbox';
 import type { LeaderboardEntry, MatchRankResult, PlayerRankProfile } from '../../types/ranking';
+import type { KnockoutAcFlagPayload, KnockoutRoomSnapshot } from '../../types/knockout';
 
 export interface QueueStatusPayload {
   inQueue: boolean;
@@ -70,4 +71,10 @@ export interface NetworkCallbacks {
   onAntiCheatBan?: (reason: string, vl: number) => void;
   onAntiCheatKick?: (reason: string) => void;
   onPingUpdate?: (ping: number) => void;
+  onKnockoutState?: (snapshot: KnockoutRoomSnapshot) => void;
+  onKnockoutImpact?: (data: { x: number; z: number; intensity: number }) => void;
+  onKnockoutEliminated?: (data: { victimId: string; victimName: string; killerId: string | null; x: number; z: number }) => void;
+  onKnockoutLaunch?: (data: { round: number }) => void;
+  onKnockoutAcFlag?: (data: KnockoutAcFlagPayload) => void;
+  onKnockoutLeft?: () => void;
 }

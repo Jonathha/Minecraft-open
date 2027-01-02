@@ -246,24 +246,28 @@ export class OpenWorldManager {
     }
     if (d.hit) {
       const { bx: x, by: y, bz: z, type } = d.hit;
-      if (!held && type === OWBlock.BED) {
-        this.bed = { x,y,z };
+      if (!this.p.isSneaking && type === OWBlock.BED) {
+        this.bed = { x, y, z };
         if (this.timeOfDay > .5) { this.dayNumber++; this.setTimePreset('morning'); }
+        this.onHandSwing?.();
         void this.saveWorld(true);
         return;
       }
-      if (!held && type === OWBlock.BUTTON) {
-        d.chunks.setBlock(x,y,z,OWBlock.BUTTON_ON);
-        openWorldAudio.playHit('metal',{x,y,z});
+      if (!this.p.isSneaking && type === OWBlock.BUTTON) {
+        d.chunks.setBlock(x, y, z, OWBlock.BUTTON_ON);
+        openWorldAudio.playHit('metal', { x, y, z });
+        this.onHandSwing?.();
         return;
       }
-      if (!held && (type === OWBlock.SWITCH || type === OWBlock.SWITCH_ON)) {
-        d.chunks.setBlock(x,y,z,type === OWBlock.SWITCH ? OWBlock.SWITCH_ON : OWBlock.SWITCH);
-        openWorldAudio.playHit('metal',{x,y,z});
+      if (!this.p.isSneaking && (type === OWBlock.SWITCH || type === OWBlock.SWITCH_ON)) {
+        d.chunks.setBlock(x, y, z, type === OWBlock.SWITCH ? OWBlock.SWITCH_ON : OWBlock.SWITCH);
+        openWorldAudio.playHit('metal', { x, y, z });
+        this.onHandSwing?.();
         return;
       }
       if (type === OWBlock.TNT && held?.blockId === OWBlock.TORCH) {
-        d.chunks.devices.ignite(x,y,z);
+        d.chunks.devices.ignite(x, y, z);
+        this.onHandSwing?.();
         return;
       }
     }
@@ -446,9 +450,12 @@ export class OpenWorldManager {
       if (this.health <= 0) return;
       if (this.physics.collectBags(this.p.position, this.hotbar)) this.onSyncUI?.();
     }
-    this.chunks.devices.update(this.chunks, dt, this.position, this.physics, this.particles, amount => this.takeDamage(amount));
+    this.chunks.devices.update(this.chunks, dt, this.position, this.physics, this.particles, amount => this.takeDamage(amount), this.p.isSneaking);
     if (this.health <= 0) return;
-    this.wildlife?.update(dt, this.chunks, this.p.position, this.timeOfDay > 0.53 && this.timeOfDay < 0.97, survival, (amount) => this.takeDamage(Math.max(1, amount + 1 - Math.ceil(this.equipment.slice(0, 4).filter(Boolean).length / 2))));
+    this.wildlife?.update(dt, this.chunks, this.p.position, this.timeOfDay > 0.53 && this.timeOfDay < 0.97, survival, (amount) => {
+      const armorPieces = this.equipment.slice(0, 4).filter(Boolean).length;
+      this.takeDamage(Math.max(1, amount - Math.floor(armorPieces / 2)));
+    });
     if (this.health <= 0) return;
     openWorldAudio.updateListener(this.p.position, this.p.yaw, this.p.underwater);
     this.physics.update(dt, this.chunks, this.p.position, (b, n) => { const ok = this.giveBlockToInventory(b, n); if (ok) { openWorldAudio.playStep(OW_BLOCK_META[b]?.sound ?? 'grass', 0.22); this.onSyncUI?.(); } return ok; });

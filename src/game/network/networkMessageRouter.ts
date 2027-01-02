@@ -212,5 +212,38 @@ export function routeIncomingNetworkMessage(
     if (msg.result && typeof msg.result === 'object') {
       callbacks.onMatchRankResult?.(msg.result as any);
     }
+  } else if (msg.type === 'knockout:state') {
+    if (msg.snapshot && typeof msg.snapshot === 'object') {
+      callbacks.onKnockoutState?.(msg.snapshot as any);
+    }
+  } else if (msg.type === 'knockout:impact') {
+    callbacks.onKnockoutImpact?.({
+      x: typeof msg.x === 'number' ? msg.x : 0,
+      z: typeof msg.z === 'number' ? msg.z : 0,
+      intensity: typeof msg.intensity === 'number' ? msg.intensity : 0.5,
+    });
+  } else if (msg.type === 'knockout:eliminated') {
+    callbacks.onKnockoutEliminated?.({
+      victimId: typeof msg.victimId === 'string' ? msg.victimId : '',
+      victimName: typeof msg.victimName === 'string' ? msg.victimName : 'Jogador',
+      killerId: typeof msg.killerId === 'string' ? msg.killerId : null,
+      x: typeof msg.x === 'number' ? msg.x : 0,
+      z: typeof msg.z === 'number' ? msg.z : 0,
+    });
+  } else if (msg.type === 'knockout:launch') {
+    callbacks.onKnockoutLaunch?.({
+      round: typeof msg.round === 'number' ? msg.round : 1,
+    });
+  } else if (msg.type === 'knockout:ac_flag') {
+    callbacks.onKnockoutAcFlag?.({
+      rule: typeof msg.rule === 'string' ? msg.rule : 'KO_AC',
+      reason: typeof msg.reason === 'string' ? msg.reason : 'Ação rejeitada pelo anti-cheat.',
+      vl: typeof msg.vl === 'number' ? msg.vl : 0,
+      maxVl: typeof msg.maxVl === 'number' ? msg.maxVl : 8,
+      kicked: Boolean(msg.kicked),
+      timestamp: typeof msg.timestamp === 'number' ? msg.timestamp : Date.now(),
+    });
+  } else if (msg.type === 'knockout:left') {
+    callbacks.onKnockoutLeft?.();
   }
 }

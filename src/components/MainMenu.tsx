@@ -7,9 +7,9 @@ import {
   Gamepad2,
   Globe,
   RotateCcw,
-  Shield,
   SlidersHorizontal,
   Swords,
+  Target,
   Trophy,
   User,
   Volume2,
@@ -20,7 +20,6 @@ import type { RenderQuality } from '../game/graphics/textures';
 import { sounds } from '../game/audio/soundManager';
 import { MailboxButton } from './MailboxButton';
 import { getRankProgress, PlayerRankProfile } from '../types/ranking';
-import { loadSoloRecords } from '../types/solo';
 import { RankEmblem, RankStarTrack } from './RankEmblem';
 
 interface MainMenuProps {
@@ -28,7 +27,7 @@ interface MainMenuProps {
   onEnter: () => void;
   onPlay1v1: (playerName: string) => void;
   onPlayBot: () => void;
-  onPlaySolo?: () => void;
+  onPlayKnockout?: (playerName: string) => void;
   onOpenWorld?: () => void;
   mailboxUnreadCount?: number;
   mailboxAnalyzingCount?: number;
@@ -70,7 +69,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   onEnter,
   onPlay1v1,
   onPlayBot,
-  onPlaySolo,
+  onPlayKnockout,
   onOpenWorld,
   mailboxUnreadCount = 0,
   mailboxAnalyzingCount = 0,
@@ -80,7 +79,6 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   onOpenRanking,
 }) => {
   const [view, setView] = useState<MenuView>('home');
-  const [soloRecords] = useState(() => loadSoloRecords());
   const [heroLoaded, setHeroLoaded] = useState<boolean>(true);
   const [parallax, setParallax] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [playerName, setPlayerName] = useState<string>(() => {
@@ -311,34 +309,28 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                 <ChevronRight className="w-5 h-5 shrink-0 text-[#05231b] transition-transform duration-150 group-hover:translate-x-0.5" />
               </button>
 
-              {/* Solo Wave Survival CTA */}
-              {onPlaySolo && (
+              {/* Arena de Impacto (Online Blind-Aim Knockout) CTA */}
+              {onPlayKnockout && (
                 <button
-                  id="btn-play-solo"
+                  id="btn-play-knockout"
                   onClick={() => {
                     sounds.playClick();
-                    onPlaySolo();
+                    onPlayKnockout(resolvedName);
                   }}
                   className="group w-full min-h-[52px] px-4 py-2.5 rounded-lg bg-[#0d213d]/72 hover:bg-[#143058]/86 backdrop-blur-md text-white border border-amber-300/32 hover:border-amber-300/60 border-b-[3px] border-b-[#071324]/90 active:border-b active:translate-y-[2px] shadow-[0_10px_26px_rgba(6,18,34,0.28)] transition-all duration-150 cursor-pointer flex items-center justify-between gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
                 >
                   <span className="flex items-center gap-3 min-w-0">
-                    <Shield className="w-5 h-5 shrink-0 text-amber-300 transition-transform duration-150 group-hover:scale-110" />
+                    <Target className="w-5 h-5 shrink-0 text-amber-300 transition-transform duration-150 group-hover:scale-110" />
                     <span className="flex flex-col items-start text-left min-w-0">
                       <span className="text-[15px] font-bold tracking-tight leading-tight whitespace-nowrap text-white">
-                        Sobrevivência Solo
+                        Arena de Impacto
                       </span>
                       <span className="text-[11px] text-sky-100/72 truncate max-w-full">
-                        Defenda sua cama contra ondas e chefes
+                        Online com bots · mira secreta e empurrão
                       </span>
                     </span>
                   </span>
-                  {soloRecords.bestWave > 0 ? (
-                    <span className="text-xs font-semibold text-amber-200 tabular-nums whitespace-nowrap shrink-0">
-                      Onda {soloRecords.bestWave}
-                    </span>
-                  ) : (
-                    <ChevronRight className="w-4 h-4 shrink-0 text-amber-200/80 transition-transform duration-150 group-hover:translate-x-0.5" />
-                  )}
+                  <ChevronRight className="w-4 h-4 shrink-0 text-amber-200/80 transition-transform duration-150 group-hover:translate-x-0.5" />
                 </button>
               )}
 

@@ -7,8 +7,8 @@ import type { MailboxReportItem } from '../types/mailbox';
 import type { LeaderboardEntry, MatchPerformanceStats, MatchRankResult, PlayerRankProfile } from '../types/ranking';
 import { getRankProgress } from '../types/ranking';
 import { hasShopsOnMap } from '../shared/arenaMaps';
-import { createIdleSoloState, SoloWaveState } from '../types/solo';
 import type { OpenWorldSnapshot } from '../game/openworld/openWorldManager';
+import type { KnockoutClientState } from '../types/knockout';
 
 interface UseGameStateSyncParams {
   canvasRef: RefObject<HTMLCanvasElement | null>;
@@ -83,7 +83,7 @@ export function useGameStateSync({
   const [leaderboardTotalPlayers, setLeaderboardTotalPlayers] = useState(0);
   const [leaderboardSelfPosition, setLeaderboardSelfPosition] = useState<number | null>(null);
   const [lastMatchResult, setLastMatchResult] = useState<MatchRankResult | null>(null);
-  const [soloState, setSoloState] = useState<SoloWaveState>(() => createIdleSoloState());
+  const [knockoutState, setKnockoutState] = useState<KnockoutClientState | null>(null);
   const [openWorldState, setOpenWorldState] = useState<OpenWorldSnapshot | null>(null);
   const rankProfileRef = useRef(rankProfile);
   rankProfileRef.current = rankProfile;
@@ -104,7 +104,7 @@ export function useGameStateSync({
     matchSig: '',
     replaySig: '',
     replayWatched: false,
-    soloSig: '',
+    knockoutSig: '',
     openWorldSig: '',
   });
 
@@ -197,12 +197,18 @@ export function useGameStateSync({
       setReplayWatchedOnce(engine.replay.watchedOnce);
     }
 
-    const s = engine.solo.getSnapshot();
-    const curEventActive = s.eventText && performance.now() < s.eventUntil ? s.eventText : '';
-    const curSoloSig = `${s.active}|${s.wave}|${s.phase}|${Math.floor(s.timerRemainingMs / 120)}|${s.enemiesRemaining}|${s.enemiesTotal}|${s.kills}|${s.score}|${s.combo}|${s.bestWave}|${s.bestScore}|${s.isNewRecord}|${curEventActive}|${s.bossAlive}|${Math.ceil(s.bossHp)}|${s.bossMaxHp}`;
-    if (last.soloSig !== curSoloSig) {
-      last.soloSig = curSoloSig;
-      setSoloState(s);
+    if (curState === 'knockout' && engine.knockout.active) {
+      const ko = engine.knockout.getState();
+      const s = ko.snapshot;
+      const acActive = ko.acAlert && performance.now() < ko.acAlertUntil ? ko.acAlert.timestamp : 0;
+      const koSig = `${ko.active}|${ko.localAngle.toFixed(2)}|${ko.localPower.toFixed(2)}|${ko.localLocked}|${ko.cameraMode}|${ko.followTargetId ?? ''}|${acActive}|${s?.roomId ?? ''}|${s?.phase ?? ''}|${s?.round ?? 0}|${Math.floor((s?.phaseRemainingMs ?? 0) / 100)}|${s?.lockedCount ?? 0}|${s?.aliveCount ?? 0}|${s?.selfRole ?? ''}|${s?.selfAlive ?? false}|${s?.roundEvent ?? ''}|${s?.winnerId ?? ''}|${s?.spectators.length ?? 0}`;
+      if (last.knockoutSig !== koSig) {
+        last.knockoutSig = koSig;
+        setKnockoutState(ko);
+      }
+    } else if (last.knockoutSig !== '') {
+      last.knockoutSig = '';
+      setKnockoutState(null);
     }
 
     if (curState === 'openworld' && engine.openWorld.active) {
@@ -464,7 +470,7 @@ export function useGameStateSync({
     leaderboardTotalPlayers,
     leaderboardSelfPosition,
     lastMatchResult,
-    soloState,
+    knockoutState,
     openWorldState,
     syncUI,
   };

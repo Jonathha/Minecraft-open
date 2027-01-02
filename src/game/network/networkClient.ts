@@ -1,4 +1,5 @@
 import { BlockType, MapId, QueueMode, Team } from '../../types/game';
+import type { KnockoutArenaId } from '../../shared/knockoutArenas';
 import { resolveMapIdForMode } from '../../shared/arenaMaps';
 import { routeIncomingNetworkMessage } from './networkMessageRouter';
 import type { NetworkCallbacks } from './networkTypes';
@@ -315,5 +316,40 @@ export class NetworkClient {
     } else {
       this.pendingMatchStart = { roomId, spawnPos, mapId, mode };
     }
+  }
+  public joinKnockout(name = 'Jogador') {
+    this.send('knockout:join', {
+      name,
+      sessionId: this.sessionId,
+      clientId: this.clientId,
+    });
+  }
+  public leaveKnockout() {
+    this.send('knockout:leave');
+  }
+  public sendKnockoutAimUpdate(angle: number, power: number) {
+    this.send('knockout:aim_update', { angle, power });
+  }
+  public sendKnockoutLockAim(angle: number, power: number) {
+    this.send('knockout:lock_aim', { angle, power });
+  }
+  public sendKnockoutTerraceMove(
+    x: number,
+    y: number,
+    z: number,
+    yaw: number,
+    moving: boolean,
+    sneaking = false
+  ) {
+    this.send('knockout:terrace_move', { x, y, z, yaw, moving, sneaking });
+  }
+  public sendRawKnockoutPacket(type: string, payload: Record<string, unknown>) {
+    this.send(type, payload);
+  }
+  public sendKnockoutRematch() {
+    this.send('knockout:rematch');
+  }
+  public sendKnockoutSetArena(arenaId: KnockoutArenaId) {
+    this.send('knockout:set_arena', { arenaId });
   }
 }

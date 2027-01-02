@@ -505,5 +505,18 @@
     "currentStreak": 0,
     "bestStreak": 0,
     "updatedAt": 1798827106343
+  },
+  "cli_1798839030817_fuqfaauc": {
+    "clientId": "cli_1798839030817_fuqfaauc",
+    "name": "Jogador",
+    "totalStars": 0,
+    "wins": 0,
+    "losses": 0,
+    "bedsBroken": 0,
+    "kills": 0,
+    "deaths": 0,
+    "currentStreak": 0,
+    "bestStreak": 0,
+    "updatedAt": 1798906386087
   }
 }

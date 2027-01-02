@@ -20,7 +20,6 @@ import type {
   MatchRankResult,
   PlayerRankProfile,
 } from '../types/ranking';
-import type { SoloWaveState } from '../types/solo';
 
 interface GameModalsAndOverlaysProps {
   engine: GameEngine | null;
@@ -66,8 +65,6 @@ interface GameModalsAndOverlaysProps {
   leaderboardSelfPosition: number | null;
   lastMatchResult: MatchRankResult | null;
   fallbackStats: MatchPerformanceStats | null;
-  soloState?: SoloWaveState;
-  onRetrySolo?: () => void;
   onOpenRanking: (tab?: 'ranks' | 'leaderboard') => void;
   onRefreshRanking: () => void;
 }
@@ -118,8 +115,6 @@ export const GameModalsAndOverlays: React.FC<GameModalsAndOverlaysProps> = ({
   leaderboardSelfPosition,
   lastMatchResult,
   fallbackStats,
-  soloState,
-  onRetrySolo,
   onOpenRanking,
   onRefreshRanking,
 }) => {
@@ -127,8 +122,7 @@ export const GameModalsAndOverlays: React.FC<GameModalsAndOverlaysProps> = ({
     Boolean(matchInfo.roomId) &&
     !matchInfo.roomId.startsWith('practice_') &&
     !matchInfo.roomId.startsWith('rankedbot_') &&
-    !matchInfo.roomId.startsWith('test_arena_') &&
-    !matchInfo.roomId.startsWith('solo_');
+    !matchInfo.roomId.startsWith('test_arena_');
 
   const handleWatchReplay = () => {
     if (!REPLAY_UI_ENABLED || !engine || !isOnlineMatch) return;
@@ -197,8 +191,6 @@ export const GameModalsAndOverlays: React.FC<GameModalsAndOverlaysProps> = ({
         rankProfile={rankProfile}
         lastMatchResult={lastMatchResult}
         fallbackStats={fallbackStats}
-        soloState={soloState}
-        onRetrySolo={onRetrySolo}
         onCancelQueue={() => engine?.network.leaveQueue()}
         onReturnToLobby={() => engine?.enterLobby()}
         onWatchReplay={handleWatchReplay}
@@ -206,7 +198,7 @@ export const GameModalsAndOverlays: React.FC<GameModalsAndOverlaysProps> = ({
         onOpenRanking={onOpenRanking}
       />
 
-      {gameState !== 'openworld' && (
+      {gameState !== 'openworld' && gameState !== 'knockout' && (
         <>
           <AntiCheatTestPanel
             engine={engine}

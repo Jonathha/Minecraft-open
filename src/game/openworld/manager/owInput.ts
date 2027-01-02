@@ -25,8 +25,10 @@ export function applyKeyDown(ctx: OWInputContext, e: KeyboardEvent) {
   if (code === 'KeyW' || code === 'ArrowUp') {
     if (!e.repeat) {
       const now = performance.now();
-      if (now - ctx.lastWTap < 280) ctx.isSprinting = true;
+      if (ctx.keys.sprint || now - ctx.lastWTap < 280) ctx.isSprinting = true;
       ctx.lastWTap = now;
+    } else if (ctx.keys.sprint) {
+      ctx.isSprinting = true;
     }
     ctx.keys.forward = true;
   }

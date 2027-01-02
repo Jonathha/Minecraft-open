@@ -49,7 +49,7 @@ export function fillTerrainColumns(
           continue;
         }
         if (sampler.isCave(wx, y, wz, h)) {
-          blocks[localIdx(lx, y, lz)] = sampler.generationVersion >= 3 && y <= 4 ? OWBlock.MAGMA : OWBlock.AIR;
+          blocks[localIdx(lx, y, lz)] = sampler.generationVersion >= 3 && y <= 2 ? OWBlock.MAGMA : OWBlock.AIR;
           continue;
         }
 
@@ -58,7 +58,7 @@ export function fillTerrainColumns(
         } else if (y >= h - 3) {
           blocks[localIdx(lx, y, lz)] = pickSubsurfaceBlock(h, y, biome);
         } else {
-          blocks[localIdx(lx, y, lz)] = pickUndergroundBlock(sampler, wx, y, wz, biome, seedInt);
+          blocks[localIdx(lx, y, lz)] = OWBlock.STONE;
         }
       }
 
@@ -74,6 +74,7 @@ export function fillTerrainColumns(
     }
   }
   if (sampler.generationVersion >= 2) carveMine(sampler.seed, cx, cz, blocks, heights);
+  populateOres(sampler.seed, cx, cz, blocks, biomes);
 }
 
 // One candidate per 8×8 chunks. The furthest tunnel stays inside its region,
@@ -138,25 +139,93 @@ function pickSubsurfaceBlock(h: number, y: number, biome: BiomeDef): OWBlock {
   return biome.subBlock;
 }
 
-function pickUndergroundBlock(
-  sampler: WorldSampler,
-  wx: number,
-  y: number,
-  wz: number,
-  biome: BiomeDef,
-  seedInt: number
-): OWBlock {
-  const oreRoll = sampler.oreNoise.sample3D(wx * 0.17, y * 0.21, wz * 0.17);
-  const orePick = hash2D(wx + y * 13, wz - y * 7, seedInt + 99);
-  if (y <= 10 && oreRoll > 0.43 && orePick < 0.28) return OWBlock.DIAMOND_ORE;
-  if (y <= 16 && oreRoll > 0.42 && orePick < 0.34) return OWBlock.REDSTONE_ORE;
-  if (y <= 18 && oreRoll > 0.42 && orePick < 0.36) return OWBlock.GOLD_ORE;
-  if (y <= 22 && oreRoll > 0.44 && orePick < 0.22) return OWBlock.LAPIS_ORE;
-  if (y <= 28 && (biome.id === 'mountains' || biome.id === 'snowy_peaks') && oreRoll > 0.46) return OWBlock.EMERALD_ORE;
-  if (y <= 36 && oreRoll > 0.37 && orePick < 0.45) return OWBlock.IRON_ORE;
-  if (oreRoll > 0.33 && orePick < 0.55) return OWBlock.COAL_ORE;
-  if (y <= 14 && oreRoll < -0.45) return OWBlock.GRAVEL;
-  return OWBlock.STONE;
+interface OreVeinRule {
+  block: OWBlock;
+  veinsPerChunk: number;
+  chance?: number;
+  minY: number;
+  maxY: number;
+  triangular?: boolean;
+  minSize: number;
+  maxSize: number;
+  /** Minecraft 1.18+ rule: discard candidate exposed to cave/mineshaft air with this probability. */
+  discardOnAirExposure: number;
+  mountainOnly?: boolean;
+}
+
+const ORE_RULES: OreVeinRule[] = [
+  { block: OWBlock.GRAVEL, veinsPerChunk: 2, minY: 3, maxY: 26, minSize: 5, maxSize: 12, discardOnAirExposure: 0 },
+  { block: OWBlock.COAL_ORE, veinsPerChunk: 9, minY: 6, maxY: 42, triangular: true, minSize: 4, maxSize: 9, discardOnAirExposure: 0.05 },
+  { block: OWBlock.IRON_ORE, veinsPerChunk: 5, minY: 4, maxY: 32, triangular: true, minSize: 3, maxSize: 7, discardOnAirExposure: 0.3 },
+  { block: OWBlock.GOLD_ORE, veinsPerChunk: 2, minY: 3, maxY: 16, triangular: true, minSize: 2, maxSize: 5, discardOnAirExposure: 0.5 },
+  { block: OWBlock.LAPIS_ORE, veinsPerChunk: 1, chance: 0.7, minY: 4, maxY: 16, triangular: true, minSize: 2, maxSize: 4, discardOnAirExposure: 0.5 },
+  { block: OWBlock.REDSTONE_ORE, veinsPerChunk: 3, minY: 2, maxY: 12, minSize: 3, maxSize: 5, discardOnAirExposure: 0.45 },
+  { block: OWBlock.DIAMOND_ORE, veinsPerChunk: 2, chance: 0.65, minY: 2, maxY: 9, triangular: true, minSize: 1, maxSize: 4, discardOnAirExposure: 0.78 },
+  { block: OWBlock.EMERALD_ORE, veinsPerChunk: 2, chance: 0.55, minY: 8, maxY: 42, triangular: true, minSize: 1, maxSize: 1, discardOnAirExposure: 0.35, mountainOnly: true },
+];
+
+const ADJ_DIRS: ReadonlyArray<[number, number, number]> = [
+  [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1],
+];
+
+function isExposedToAir(blocks: Uint8Array, lx: number, y: number, lz: number): boolean {
+  for (let i = 0; i < ADJ_DIRS.length; i++) {
+    const [dx, dy, dz] = ADJ_DIRS[i];
+    const nx = lx + dx;
+    const ny = y + dy;
+    const nz = lz + dz;
+    if (nx < 0 || nx >= CHUNK_SIZE || nz < 0 || nz >= CHUNK_SIZE || ny < 0 || ny >= 64) continue;
+    if (blocks[localIdx(nx, ny, nz)] === OWBlock.AIR) return true;
+  }
+  return false;
+}
+
+function pickVeinY(rng: JavaRandom, minY: number, maxY: number, triangular: boolean): number {
+  const span = maxY - minY + 1;
+  if (!triangular || span <= 2) return minY + rng.nextInt(span);
+  // Sum of two uniform samples biases placement cleanly toward the mid-depth peak.
+  return minY + Math.floor((rng.nextFloat() + rng.nextFloat()) * 0.5 * span);
+}
+
+function populateOres(seed: bigint, cx: number, cz: number, blocks: Uint8Array, biomes: BiomeDef[]) {
+  const rng = new JavaRandom(chunkSeed(seed, cx, cz, 4099));
+  for (let r = 0; r < ORE_RULES.length; r++) {
+    const rule = ORE_RULES[r];
+    for (let attempt = 0; attempt < rule.veinsPerChunk; attempt++) {
+      if (rule.chance !== undefined && rng.nextFloat() > rule.chance) continue;
+      let x = rng.nextInt(CHUNK_SIZE);
+      let y = pickVeinY(rng, rule.minY, rule.maxY, !!rule.triangular);
+      let z = rng.nextInt(CHUNK_SIZE);
+      if (rule.mountainOnly) {
+        const bId = biomes[z * CHUNK_SIZE + x].id;
+        if (bId !== 'mountains' && bId !== 'snowy_peaks') continue;
+      }
+      const targetSize = rule.minSize + (rule.maxSize > rule.minSize ? rng.nextInt(rule.maxSize - rule.minSize + 1) : 0);
+      let placed = 0;
+      const maxSteps = targetSize * 3;
+      for (let step = 0; step < maxSteps && placed < targetSize; step++) {
+        if (x >= 0 && x < CHUNK_SIZE && z >= 0 && z < CHUNK_SIZE && y >= rule.minY && y <= rule.maxY) {
+          const idx = localIdx(x, y, z);
+          if (blocks[idx] === OWBlock.STONE) {
+            if (rule.discardOnAirExposure <= 0 || !isExposedToAir(blocks, x, y, z) || rng.nextFloat() >= rule.discardOnAirExposure) {
+              blocks[idx] = rule.block;
+              placed++;
+            } else {
+              // Count discarded exposed block toward vein budget so air exposure genuinely reduces yield.
+              placed++;
+            }
+          }
+        }
+        const dir = rng.nextInt(6);
+        if (dir === 0 && x + 1 < CHUNK_SIZE) x++;
+        else if (dir === 1 && x - 1 >= 0) x--;
+        else if (dir === 2 && y + 1 <= rule.maxY) y++;
+        else if (dir === 3 && y - 1 >= rule.minY) y--;
+        else if (dir === 4 && z + 1 < CHUNK_SIZE) z++;
+        else if (dir === 5 && z - 1 >= 0) z--;
+      }
+    }
+  }
 }
 
 // Both alternate regions use the existing height map and underground sampler.
@@ -193,7 +262,7 @@ export function populateRegion(sampler: WorldSampler, cx: number, cz: number, bl
       }
     }
     if (!ruin) blocks[localIdx(7,floor+1,12)] = OWBlock.MARKET;
-    blocks[localIdx(4,floor+1,5)] = ruin ? OWBlock.GOLD_ORE : OWBlock.WORKBENCH;
+    blocks[localIdx(4,floor+1,5)] = ruin ? OWBlock.COBBLESTONE : OWBlock.WORKBENCH;
     blocks[localIdx(11,floor+1,5)] = OWBlock.FURNACE;
     blocks[localIdx(10,floor+1,7)] = ruin ? OWBlock.GLOWSTONE : OWBlock.BED;
     return;

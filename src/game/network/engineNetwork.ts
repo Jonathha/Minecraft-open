@@ -443,6 +443,27 @@ export function createEngineNetwork(engine: GameEngine): NetworkClient {
     },
     onPingUpdate: (ping) => {
       // Available if needed for HUD
+    },
+    onKnockoutState: (snapshot) => {
+      engine.knockout.applySnapshot(snapshot);
+    },
+    onKnockoutImpact: (data) => {
+      engine.knockout.applyImpact(data.x, data.z, data.intensity);
+    },
+    onKnockoutEliminated: (data) => {
+      engine.knockout.applyEliminated(data.x, data.z);
+    },
+    onKnockoutLaunch: () => {
+      engine.knockout.applyLaunch();
+    },
+    onKnockoutAcFlag: (data) => {
+      engine.knockout.applyAcFlag(data);
+    },
+    onKnockoutLeft: () => {
+      if (engine.state === 'knockout') {
+        engine.startMenu();
+        engine.onSyncUI?.();
+      }
     }
   });
 }
